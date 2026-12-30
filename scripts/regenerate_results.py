@@ -61,6 +61,18 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--initial-capital", type=float, default=config.INITIAL_CAPITAL)
     parser.add_argument("--target-vol", type=float, default=config.TARGET_VOL)
     parser.add_argument("--kelly-fraction", type=float, default=config.KELLY_FRACTION)
+    parser.add_argument(
+        "--calibrate-sigma",
+        action=argparse.BooleanOptionalAction,
+        default=config.CALIBRATE_SIGMA,
+        help="Scale the signal's σ by recent one-step errors; part of the configuration identity",
+    )
+    parser.add_argument(
+        "--return-estimate",
+        choices=("median", "mean"),
+        default=config.RETURN_ESTIMATE,
+        help="Signal's expected return; part of the recorded configuration identity",
+    )
     parser.add_argument("--final-period", type=int, default=config.HOLDOUT_PERIODS)
     return parser
 
@@ -114,6 +126,8 @@ def main(argv: list[str] | None = None, *, downloader: data.Downloader | None = 
             initial_capital=args.initial_capital,
             target_vol=args.target_vol,
             kelly_fraction=args.kelly_fraction,
+            calibrate_sigma=args.calibrate_sigma,
+            return_estimate=args.return_estimate,
             holdout_periods=args.final_period,
         )
         args.outdir.mkdir(parents=True, exist_ok=False)

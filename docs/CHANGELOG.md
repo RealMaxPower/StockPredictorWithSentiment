@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > default settings are numerically unchanged, so the published study in
 > `docs/RESULTS.md` still stands. Its recorded `variant_id` values identify the code
 > and configuration that produced them, so a fresh run gets different ids: the code
-> changed, and the simulation configuration now includes the `seasonal` setting.
+> changed, and the simulation configuration now includes the `seasonal`,
+> `calibrate_sigma` and `return_estimate` settings.
 
 ### Added
 
@@ -26,6 +27,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   snapshots and changes no default.
 - The backtest reports how many held-out points its interval coverage rests on
   (`coverage_points`), shown in the CLI next to the coverage figures.
+- `--calibrate-sigma` (`AppConfig.calibrate_sigma`, off by default). The trading
+  signal's σ comes from the model's simulated one-step band, which runs narrow. When
+  on, σ is multiplied by the root-mean-square of the model's last 60 standardized
+  one-step errors, each forecast fitted and scored on prices up to the rebalance date
+  only; it needs 12 scored forecasts before it acts. On six series the signal's
+  80% / 95% band coverage moved from 75.4% / 92.4% to 81.8% / 95.0%.
+- `--return-estimate {median,mean}` (`AppConfig.return_estimate`, `median` by default).
+  The fit is in log space, so the signal's expected return was the median, about σ²/2
+  below the arithmetic mean. `mean` applies the log-normal correction, which feeds the
+  entry gate and Kelly sizing.
+- Both settings are part of the simulation's `variant_id` and of the signal cache key,
+  and are accepted by `scripts/regenerate_results.py`. With the defaults, signals,
+  weights and equity curves are bit-for-bit what they were.
+- `scripts/evaluate_forecasts.py` also reports the coverage of the trading signal's
+  band, with the model's σ and with the calibrated σ, on the same forecast origins.
 
 - Complete-request price-cache snapshots with TTL and adjustment-mode isolation.
 - Currency-denominated simulation capital and fixed-fee CLI options; rejected

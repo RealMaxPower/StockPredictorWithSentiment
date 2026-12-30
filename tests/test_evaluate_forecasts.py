@@ -73,10 +73,20 @@ def test_scores_every_model_on_the_same_origins(prices_dir, tmp_path, capsys):
         coverage = entry["one_step_coverage"][model]
         assert coverage["points"] == 12
         assert 0.0 <= coverage["80"] <= coverage["95"] <= 1.0
+    # The trading signal's band is scored on the same origins, with both σ.
+    for model in study.INTERVAL_MODELS:
+        by_sigma = entry["signal_band_coverage"][model]
+        assert set(by_sigma) == {"model", "calibrated"}
+        for cell in by_sigma.values():
+            assert cell["points"] == 12
+            assert 0.0 <= cell["80"] <= cell["95"] <= 1.0
+        assert report["summary"]["signal_band_coverage_pooled"][model] == by_sigma
+    assert report["settings"]["sigma_calibration_window"] == config.SIGMA_CALIBRATION_WINDOW
     assert report["summary"]["tickers_scored"] == 1
     assert report["summary"]["mean_of_ticker_ratios"]["naive"] == {"1": 1.0, "3": 1.0}
     printed = capsys.readouterr().out
     assert "relative to naive" in printed and "Not financial advice" in printed
+    assert "calibrated σ" in printed and "model σ" in printed
 
 
 def test_seasonal_variants_differ_only_once_seasonality_is_possible(prices_dir):
@@ -92,6 +102,34 @@ def test_seasonal_variants_differ_only_once_seasonality_is_possible(prices_dir):
     short = study.evaluate_series(monthly.iloc[:20], monthly_cfg, [1], min_history=12)
     short_errors = short["mean_abs_log_error"]
     assert short_errors["hw_seasonal_auto"]["1"] == short_errors["hw_seasonal_off"]["1"]
+
+
+def test_signal_band_coverage_matches_the_signal_at_each_origin(prices_dir):
+    """Each origin is scored with the signal built from prices up to that origin only."""
+    from dataclasses import replace
+    from statistics import NormalDist
+
+    from stockpredictor import signals
+
+    cfg = config.AppConfig(sentiment_enabled=False, use_cache=False)
+    days = pd.bdate_range("2021-01-01", "2024-07-01", inclusive="left")
+    close = pd.read_csv(prices_dir / "AAA.csv")["Close"].to_numpy()
+    monthly = pd.Series(close, index=days).resample("ME").last()
+    result = study.evaluate_series(monthly, cfg, [1], min_history=30)
+
+    signal_fn = signals.make_signal_fn(cfg)
+    z80 = NormalDist().inv_cdf(0.9)
+    for label, calibrate in (("model", False), ("calibrated", True)):
+        inside = []
+        for i in range(29, len(monthly) - 1):
+            made = signal_fn(monthly.iloc[: i + 1], replace(cfg, calibrate_sigma=calibrate))
+            realized = monthly.iloc[i + 1] / monthly.iloc[i] - 1.0
+            inside.append(abs(realized - made.expected_return) <= z80 * made.uncertainty)
+        cell = result["signal_band_coverage"]["hw_seasonal_auto"][label]
+        assert cell["points"] == len(inside) == 12
+        assert cell["80"] == pytest.approx(np.mean(inside))
+    # The existing model-band figures are untouched by the addition.
+    assert result["one_step_coverage"]["hw_seasonal_auto"]["points"] == 12
 
 
 def test_missing_and_short_snapshots_are_reported_not_hidden(prices_dir, tmp_path):

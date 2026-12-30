@@ -97,6 +97,8 @@ def test_variant_id_is_deterministic_and_sensitive():
         {"min_months_seasonal": 36},
         {"seasonal_periods": 6},
         {"seasonal": "off"},
+        {"calibrate_sigma": True},
+        {"return_estimate": "mean"},
         {"monthly_agg": "mean"},
         {"end": "2025-01-01"},
     ],
@@ -104,6 +106,23 @@ def test_variant_id_is_deterministic_and_sensitive():
 def test_variant_identity_covers_result_changing_configuration(change):
     cfg = config.AppConfig()
     assert strategy.variant_id(cfg) != strategy.variant_id(replace(cfg, **change))
+
+
+def test_variant_config_records_the_signal_settings():
+    settings = strategy.variant_config(config.AppConfig())
+    assert settings["calibrate_sigma"] is False
+    assert settings["return_estimate"] == "median"
+    changed = strategy.variant_config(
+        config.AppConfig(calibrate_sigma=True, return_estimate="mean")
+    )
+    assert (changed["calibrate_sigma"], changed["return_estimate"]) == (True, "mean")
+    # The two settings are separate experiments, not one switch.
+    ids = {
+        strategy.variant_id(config.AppConfig(calibrate_sigma=c, return_estimate=r))
+        for c in (False, True)
+        for r in ("median", "mean")
+    }
+    assert len(ids) == 4
 
 
 def test_variant_identity_includes_data_and_code_but_not_output_paths():
@@ -147,6 +166,75 @@ def test_build_weight_fn_real_forecast_path_runs(monthly, cfg):
     res = simulate(monthly, strategy.build_weight_fn(cfg), cfg)
     assert (res.weights >= 0.0).all()
     assert (res.weights <= cfg.max_weight + 1e-12).all()
+
+
+def _band_forecaster(median_return: float, sigma: float):
+    """A one-step forecast with a fixed median return and a log-normal 80% band."""
+    from stockpredictor.forecast import ForecastResult
+    from stockpredictor.signals import _Z80
+
+    def predict(history, _settings, horizon):
+        point = float(history.iloc[-1]) * (1.0 + median_return)
+        idx = pd.date_range(history.index[-1], periods=2, freq="ME")[1:]
+        lower, upper = point * np.exp(-_Z80 * sigma), point * np.exp(_Z80 * sigma)
+        return ForecastResult(
+            point=pd.Series([point], index=idx),
+            intervals={80: (pd.Series([lower], index=idx), pd.Series([upper], index=idx))},
+        )
+
+    return predict
+
+
+@pytest.mark.parametrize("method", ["vol", "kelly"])
+def test_mean_return_estimate_can_clear_the_cash_hurdle(method, monkeypatch):
+    """A median just under cash is a mean above it once σ²/2 is counted."""
+    from stockpredictor import signals
+
+    signals.clear_signal_cache()
+    cfg = config.AppConfig(sizing_method=method)
+    rf_period = config.periodic_rate(cfg.rf_annual)
+    sigma = 0.07  # the correction is about 0.25% a month, against a 0.33% hurdle
+    monkeypatch.setattr(
+        signals.forecast, "forecast_with_intervals", _band_forecaster(rf_period - 0.0005, sigma)
+    )
+    history = pd.Series(
+        np.linspace(100.0, 110.0, 12), index=pd.date_range("2024-01-31", periods=12, freq="ME")
+    )
+    weight_fn = strategy.build_weight_fn(cfg)
+    assert weight_fn(history, cfg) == 0.0  # median: no edge over cash, stay out
+    mean_cfg = replace(cfg, return_estimate="mean")
+    weight = weight_fn(history, mean_cfg)
+    assert weight > 0.0
+    if method == "kelly":
+        excess = (1.0 + rf_period - 0.0005) * np.exp(sigma**2 / 2) - 1.0 - rf_period
+        made = signals.make_signal_fn(cfg)(history, mean_cfg)
+        assert weight == pytest.approx(cfg.kelly_fraction * excess / made.uncertainty**2)
+    signals.clear_signal_cache()
+
+
+def test_calibrated_sigma_shrinks_an_overconfident_position(monkeypatch):
+    """A model that claims 2% monthly σ while missing by far more gets a smaller bet."""
+    from stockpredictor import signals
+
+    signals.clear_signal_cache()
+    cfg = config.AppConfig(sizing_method="vol", target_vol=0.05)
+    monkeypatch.setattr(signals.forecast, "forecast_with_intervals", _band_forecaster(0.02, 0.02))
+    steps = np.random.default_rng(41).normal(0.0, 0.06, 40)
+    history = pd.Series(
+        100 * np.exp(np.cumsum(steps)), index=pd.date_range("2021-01-31", periods=40, freq="ME")
+    )
+    weight_fn = strategy.build_weight_fn(cfg)
+    plain = weight_fn(history, cfg)
+    calibrated = weight_fn(history, replace(cfg, calibrate_sigma=True))
+    signal_fn = signals.make_signal_fn(cfg)
+    scale = (
+        signal_fn(history, replace(cfg, calibrate_sigma=True)).uncertainty
+        / signal_fn(history, cfg).uncertainty
+    )
+    assert scale > 2.0  # realized errors were about three times the claimed σ
+    assert 0.0 < calibrated < plain < cfg.max_weight
+    assert calibrated == pytest.approx(plain / scale)
+    signals.clear_signal_cache()
 
 
 # --- Synthetic zero-edge / known-edge checks ---------------------------------

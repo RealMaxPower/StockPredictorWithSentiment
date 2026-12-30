@@ -133,6 +133,8 @@ def variant_config(cfg: config.AppConfig) -> dict[str, object]:
         "confidence_floor",
         "min_excess_return",
         "sizing_method",
+        "calibrate_sigma",
+        "return_estimate",
         "holdout_periods",
     )
     cfg_dict = asdict(cfg)

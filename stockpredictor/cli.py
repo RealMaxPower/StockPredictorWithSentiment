@@ -87,6 +87,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "--kelly-fraction", type=float, default=config.KELLY_FRACTION, help="Fractional Kelly λ"
     )
     sim.add_argument(
+        "--calibrate-sigma",
+        action=argparse.BooleanOptionalAction,
+        default=config.CALIBRATE_SIGMA,
+        help="Scale the signal's σ by the model's recent out-of-sample one-step errors",
+    )
+    sim.add_argument(
+        "--return-estimate",
+        choices=["median", "mean"],
+        default=config.RETURN_ESTIMATE,
+        help="Signal's expected return: median (the log-space point forecast) or log-normal mean",
+    )
+    sim.add_argument(
         "--holdout",
         type=int,
         default=config.HOLDOUT_PERIODS,
@@ -230,6 +242,8 @@ def main(argv: list | None = None) -> int:
             initial_capital=args.initial_capital,
             target_vol=args.target_vol,
             kelly_fraction=args.kelly_fraction,
+            calibrate_sigma=args.calibrate_sigma,
+            return_estimate=args.return_estimate,
             holdout_periods=args.holdout,
         )
     except ValueError as exc:

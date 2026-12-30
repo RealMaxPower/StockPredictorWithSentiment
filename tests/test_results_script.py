@@ -173,6 +173,34 @@ def test_configuration_identity_changes_with_simulation_settings(tmp_path, price
     assert original["scorecard"] != changed["scorecard"]
 
 
+def test_signal_settings_are_part_of_the_configuration_identity(tmp_path, prices):
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    prices.to_csv(inputs / "AAPL.csv", index_label="Date", float_format="%.17g")
+    common = ["--prices-dir", str(inputs), "--tickers", "AAPL"]
+    common += ["--start", "2023-01-01", "--end", "2025-01-01", "--sizing", "kelly"]
+    variants = {
+        "default": [],
+        "calibrated": ["--calibrate-sigma"],
+        "mean": ["--return-estimate", "mean"],
+    }
+    entries = {}
+    for name, flags in variants.items():
+        output = tmp_path / name
+        assert study.main([*common, "--outdir", str(output), *flags]) == 0
+        entries[name] = _read_json(output / "summary.json")["results"][0]
+    settings = {name: e["configuration_identity"]["settings"] for name, e in entries.items()}
+    assert (settings["default"]["calibrate_sigma"], settings["default"]["return_estimate"]) == (
+        False,
+        "median",
+    )
+    assert settings["calibrated"]["calibrate_sigma"] is True
+    assert settings["mean"]["return_estimate"] == "mean"
+    assert len({e["configuration_sha256"] for e in entries.values()}) == 3
+    assert len({e["variant_id"] for e in entries.values()}) == 3
+    assert len({e["data_fingerprint"] for e in entries.values()}) == 1
+
+
 def test_existing_output_is_never_overwritten(tmp_path):
     out = tmp_path / "old-run"
     out.mkdir()
