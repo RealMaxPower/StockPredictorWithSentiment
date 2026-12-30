@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **Backtest numbers are not comparable with earlier runs.** The default fold count,
+> the definition of directional accuracy, and the baseline named in the verdict all
+> changed (see below). Forecasts, intervals, and simulated trading results under the
+> default settings are numerically unchanged, so the published study in
+> `docs/RESULTS.md` still stands. Its recorded `variant_id` values identify the code
+> and configuration that produced them, so a fresh run gets different ids: the code
+> changed, and the simulation configuration now includes the `seasonal` setting.
+
 ### Added
+
+- `--seasonal {auto,off}` (`AppConfig.seasonal`). `auto`, the default, is the existing
+  behavior; `off` fits level and trend only. The setting is part of the simulation's
+  `variant_id` and of the signal cache key.
+- `scripts/evaluate_forecasts.py`: an offline rolling-origin comparison of the seasonal
+  and non-seasonal fits, a damped-trend candidate, and the baselines against the naive
+  forecast at several horizons, with one-step interval coverage. It reads price
+  snapshots and changes no default.
+- The backtest reports how many held-out points its interval coverage rests on
+  (`coverage_points`), shown in the CLI next to the coverage figures.
 
 - Complete-request price-cache snapshots with TTL and adjustment-mode isolation.
 - Currency-denominated simulation capital and fixed-fee CLI options; rejected
@@ -27,6 +45,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The backtest verdict in the CLI and dashboard compares Holt-Winters with the **best**
+  of the three baselines on the same folds, and names it. It used to compare against
+  seasonal-naive only, the weakest baseline for prices, which made "beats" close to
+  automatic.
+- Directional accuracy is measured from the forecast origin: did the forecast and the
+  realized price move the same way from the last known price? A forecast that predicts
+  no move (naive) gets no score instead of a near-zero one. The earlier step-by-step
+  definition compared later steps with prices the forecast never saw and scored naive
+  well below a coin flip.
+- The default backtest uses 12 folds (36 held-out points) instead of 4 (12 points),
+  which was too few to judge coverage or a verdict.
+- News search uses the quoted company name for known tickers instead of also matching
+  the bare symbol, which pulled in unrelated articles for symbols that are ordinary
+  words (`NOW`, `T`, `V`). Unknown tickers must appear alongside a finance term.
+  Syndicated copies of the same headline are scored once.
+- The default headline count is 20 (was 5). Sentiment confidence needs 8 articles to
+  reach full weight, so 5 could never get there. One API request either way.
+- HTML charts load one shared `plotly.min.js` written next to them instead of each
+  embedding a 4.6 MB copy. They still open offline; keep that file with a chart you move.
+- Documentation states the sentiment tilt's real size: at most ±2% in month 1 at the
+  default scale. The ±5% cap is a backstop that the default settings never reach.
+  The intervals are described by their measured coverage, not as "calibrated".
+
 - Study documentation uses UTC acquisition dates without personal timezone metadata.
 - Only completed calendar months are analyzed; `--end` is exclusive and missing
   interior months are rejected. Use the first day of the next month to include a
@@ -35,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Repeated runs count as one experiment when configuration, data, and code match.
 - Forecasts/signals are reused across interval evaluation and sizing/cost variants;
   dashboard simulations are cached separately from experiment persistence.
-- Undefined JSON metrics are `null`; HTML charts embed Plotly for offline viewing.
+- Undefined JSON metrics are `null`; HTML charts open offline.
 - Historical trading reports are preserved as superseded archives. All 20 monthly
   studies were regenerated from fresh retained price snapshots; corrected tables,
   JSON evidence, and the equity chart replace their old headline claims.
@@ -53,6 +94,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   level and the point forecast and interval bounds stay strictly positive.
 
 ### Fixed
+
+- The dashboard uses a `NEWSAPI_KEY` stored in `.streamlit/secrets.toml`. It read the
+  key from there but decided whether to fetch news from the environment alone, so
+  news stayed off.
+- An `--end` date in the future no longer treats the month in progress as complete,
+  and no longer fails with a misleading "missing monthly prices" error. The run warns
+  and uses completed months only.
+- Dollar amounts in headlines are shown as text in the dashboard instead of being
+  typeset as math.
+- The dashboard colors the backtest verdict by its outcome. A "worse than" verdict
+  used to appear in green with an up arrow.
+- Expired price-cache snapshots are deleted when a new one is stored; the database no
+  longer grows with every distinct date range.
+- A rejected NewsAPI key (invalid, missing, disabled, or exhausted) stops at once
+  instead of waiting through retries for every ticker. Rate limits are still retried.
+- JSON output converts NumPy booleans, arrays, and timestamps instead of passing them
+  through to fail at write time.
+- The one-second pause between tickers is skipped when the previous ticker made no
+  network request (prices served from the cache and no news client).
 
 - NewsAPI diagnostics omit raw provider payloads and client-initialization exception
   text while retaining failure and retry information.

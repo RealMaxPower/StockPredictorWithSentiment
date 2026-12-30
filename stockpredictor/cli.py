@@ -33,6 +33,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default="vader",
         help="Sentiment scorer (finbert needs transformers)",
     )
+    p.add_argument(
+        "--seasonal",
+        choices=["auto", "off"],
+        default=config.SEASONAL_MODE,
+        help="Holt-Winters seasonal term: auto (once 24+ months exist) or off (level + trend only)",
+    )
     p.add_argument("--no-backtest", action="store_true", help="Skip walk-forward backtesting")
     p.add_argument(
         "--compare-models",
@@ -116,11 +122,14 @@ def _summarize(result: pipeline.TickerResult, logger) -> None:
     change = (result.forecast.point.iloc[-1] / result.monthly.iloc[-1] - 1) * 100
     hw = result.backtest.get("holt_winters", {})
     hw_mase = hw.get("mase", float("nan"))
-    sn_mase = result.backtest.get("seasonal_naive", {}).get("mase", float("nan"))
     verdict = ""
-    # NaN != NaN, so this is False whenever a backtest value is missing/NaN.
-    if forecast.comparable_mase(hw, result.backtest.get("seasonal_naive", {})):
-        verdict = "beats seasonal-naive" if hw_mase < sn_mase else "WORSE than seasonal-naive"
+    # Judge against whichever baseline did best on the same complete folds. For
+    # prices that is normally plain naive; seasonal-naive alone is a soft target.
+    rival = forecast.strongest_baseline(result.backtest)
+    if rival is not None:
+        rival_mase = result.backtest[rival]["mase"]
+        outcome = "beats" if hw_mase < rival_mase else "WORSE than"
+        verdict = f"{outcome} best baseline ({rival.replace('_', '-')}, MASE {rival_mase:.3f})"
     elif result.backtest:
         verdict = "incomplete fold coverage; comparison unavailable"
     logger.info(
@@ -139,10 +148,12 @@ def _summarize(result: pipeline.TickerResult, logger) -> None:
     cov80, cov95 = hw.get("coverage80", float("nan")), hw.get("coverage95", float("nan"))
     if cov80 == cov80 or cov95 == cov95:
         logger.info(
-            "%s: backtest interval coverage — 80%%=%.0f%% (target 80), 95%%=%.0f%% (target 95)",
+            "%s: backtest interval coverage — 80%%=%.0f%% (target 80), 95%%=%.0f%% (target 95) "
+            "over %d held-out points",
             result.ticker,
             cov80 * 100,
             cov95 * 100,
+            int(hw.get("coverage_points", 0)),
         )
 
     # The live forecast's month-by-horizon band (the headline uncertainty).
@@ -207,6 +218,7 @@ def main(argv: list | None = None) -> int:
             page_size=args.pagesize,
             sentiment_enabled=not args.no_sentiment,
             sentiment_model=args.sentiment_model,
+            seasonal=args.seasonal,
             use_cache=not args.no_cache,
             db_path=args.db,
             sizing_method=args.sizing,
@@ -242,21 +254,32 @@ def main(argv: list | None = None) -> int:
             logger.error("%s", exc)
             return 2
 
+    # The pause between tickers exists to be polite to remote services. Track real
+    # downloads so a ticker served from the price cache, with no news client, does
+    # not wait for a request that was never made.
+    base_downloader = data._default_downloader
+    network = {"used": False}
+
+    def tracked_downloader(*dl_args, **dl_kwargs):
+        network["used"] = True
+        return base_downloader(*dl_args, **dl_kwargs)
+
     # Optional SQLite store: read-through price cache + run history.
     store = None
-    downloader = data._default_downloader
+    downloader: data.Downloader = tracked_downloader
     if cfg.use_cache:
         from .store import Store, make_cached_downloader
 
         store = Store(cfg.db_path)
-        downloader = make_cached_downloader(store, data._default_downloader)
+        downloader = make_cached_downloader(store, tracked_downloader)
 
     run_date = datetime.now().strftime("%Y-%m-%d")
     failures = 0
     try:
         for i, ticker in enumerate(cfg.tickers):
-            if i > 0:
+            if i > 0 and (network["used"] or news_client is not None):
                 time.sleep(cfg.inter_ticker_sleep)
+            network["used"] = False
             try:
                 result = pipeline.run_ticker(
                     ticker,

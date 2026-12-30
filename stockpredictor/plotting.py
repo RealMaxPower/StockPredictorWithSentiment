@@ -1,7 +1,7 @@
 """
 Rendering: a static matplotlib PNG with shaded prediction intervals (so the chart
-no longer implies false precision) and an optional self-contained interactive
-Plotly HTML for CLI users who want hover/zoom.
+no longer implies false precision) and an optional interactive Plotly HTML for CLI
+users who want hover/zoom.
 """
 
 from __future__ import annotations
@@ -19,6 +19,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .portfolio import SimulationResult
 
 logger = logging.getLogger("stockpredictor.plotting")
+
+# How the HTML charts get plotly.js. "directory" writes one shared ``plotly.min.js``
+# next to the charts and references it, so they still open offline while a run no
+# longer embeds a ~4.6 MB copy in every file (two per ticker with --simulate). The
+# trade-off: an HTML file moved elsewhere must take ``plotly.min.js`` with it.
+_PLOTLYJS_MODE = "directory"
 
 
 def plot_forecast(
@@ -153,14 +159,14 @@ def plot_equity_curve(
 
 
 def write_equity_html(result: SimulationResult, ticker: str, out_dir: str) -> str | None:
-    """Write a self-contained interactive Plotly equity overlay. No-op if no plotly."""
+    """Write an interactive Plotly equity overlay (offline-capable). No-op if no plotly."""
     try:
         fig = build_equity_figure(result, ticker)
     except ImportError:
         logger.info("%s: plotly not installed; skipping equity HTML", ticker)
         return None
     path = os.path.join(out_dir, f"{ticker}_SIM_equity.html")
-    fig.write_html(path, include_plotlyjs=True)
+    fig.write_html(path, include_plotlyjs=_PLOTLYJS_MODE)
     logger.info("%s: saved interactive equity chart %s", ticker, path)
     return path
 
@@ -207,14 +213,14 @@ def write_interactive_html(
     out_dir: str,
     sentiment_label: str = "",
 ) -> str | None:
-    """Write a self-contained interactive Plotly HTML. No-op if plotly is missing."""
+    """Write an interactive Plotly HTML (offline-capable). No-op if plotly is missing."""
     try:
         fig = build_plotly_figure(monthly, result, adjusted, ticker, sentiment_label)
     except ImportError:
         logger.info("%s: plotly not installed; skipping interactive HTML", ticker)
         return None
     path = os.path.join(out_dir, f"{ticker}_forecast.html")
-    fig.write_html(path, include_plotlyjs=True)
+    fig.write_html(path, include_plotlyjs=_PLOTLYJS_MODE)
     logger.info("%s: saved interactive chart %s", ticker, path)
     return path
 

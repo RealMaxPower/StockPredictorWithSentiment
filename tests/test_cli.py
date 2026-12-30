@@ -196,6 +196,114 @@ def test_requested_simulation_failure_fails_cli(fake_downloader, tmp_path, monke
     assert "insufficient simulation history" in caplog.text
 
 
+def _summary_line(backtest):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import pandas as pd
+
+    result = SimpleNamespace(
+        ticker="TEST",
+        monthly=pd.Series([100.0]),
+        forecast=SimpleNamespace(point=pd.Series([101.0]), intervals={}),
+        sentiment=SimpleNamespace(label=lambda: "no news", effective=0.0, n_articles=0),
+        backtest=backtest,
+    )
+    logger = Mock()
+    cli._summarize(result, logger)
+    return logger.info.call_args_list[0].args[-1]
+
+
+def _complete(mase):
+    return {"mase": mase, "folds": 12.0, "attempted_folds": 12.0, "mase_folds": 12.0}
+
+
+def test_summary_judges_the_model_against_the_best_baseline():
+    # Holt-Winters beats seasonal-naive comfortably but loses to plain naive, which
+    # is the usual picture for prices. The verdict must not hide behind the weaker one.
+    line = _summary_line(
+        {
+            "holt_winters": _complete(0.70),
+            "naive": _complete(0.65),
+            "seasonal_naive": _complete(1.40),
+            "drift": _complete(0.68),
+        }
+    )
+    assert line == "WORSE than best baseline (naive, MASE 0.650)"
+
+
+def test_summary_reports_a_win_only_over_every_baseline():
+    line = _summary_line(
+        {
+            "holt_winters": _complete(0.60),
+            "naive": _complete(0.65),
+            "seasonal_naive": _complete(1.40),
+            "drift": _complete(0.62),
+        }
+    )
+    assert line == "beats best baseline (drift, MASE 0.620)"
+
+
+def test_no_pause_between_tickers_when_nothing_was_downloaded(
+    fake_downloader, tmp_path, monkeypatch
+):
+    monkeypatch.delenv("NEWSAPI_KEY", raising=False)
+    monkeypatch.setattr(data, "_default_downloader", fake_downloader)
+    pauses = []
+    monkeypatch.setattr(cli.time, "sleep", pauses.append)
+    args = [
+        "--tickers",
+        "NVDA,AAPL",
+        "--start",
+        "2015-01-01",
+        "--end",
+        "2024-12-31",
+        "--outdir",
+        str(tmp_path),
+        "--no-backtest",
+        "--db",
+        str(tmp_path / "cli.db"),
+    ]
+    assert cli.main(args) == 0
+    assert len(pauses) == 1  # first run downloads, so it stays polite to the provider
+    pauses.clear()
+    assert cli.main(args) == 0
+    assert pauses == []  # both tickers came from the price cache, and there is no news
+
+
+def test_seasonal_flag_reaches_the_forecast(fake_downloader, tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.delenv("NEWSAPI_KEY", raising=False)
+    monkeypatch.setattr(data, "_default_downloader", fake_downloader)
+    monkeypatch.setattr(cli.time, "sleep", lambda _seconds: None)
+    seasonal_used = {}
+    for mode in ("auto", "off"):
+        out = tmp_path / mode
+        code = cli.main(
+            [
+                "--tickers",
+                "NVDA",
+                "--start",
+                "2015-01-01",
+                "--end",
+                "2024-12-31",
+                "--outdir",
+                str(out),
+                "--no-backtest",
+                "--no-cache",
+                "--seasonal",
+                mode,
+            ]
+        )
+        assert code == 0
+        (run_dir,) = [d for d in out.iterdir() if d.is_dir()]
+        payload = json.loads((run_dir / "NVDA_metrics.json").read_text())
+        assert payload["configuration"]["seasonal"] == mode
+        seasonal_used[mode] = payload["seasonal_used"]
+    assert seasonal_used == {"auto": True, "off": False}
+
+
 def test_summary_never_compares_incomplete_folds(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock

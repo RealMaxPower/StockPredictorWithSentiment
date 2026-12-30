@@ -39,6 +39,92 @@ def test_dashboard_keeps_results_when_settings_change(dashboard):
     assert fetch.call_count == 2
 
 
+def test_dashboard_reports_no_key_when_neither_source_has_one(dashboard):
+    at, _, fetch = dashboard
+    at.run()
+    assert any("NEWSAPI_KEY" in info.value for info in at.info)
+    at.button[0].click().run()
+    assert fetch.call_args.args[5] is False  # has_key
+
+
+def test_dashboard_uses_key_from_streamlit_secrets(dashboard):
+    # The fixture removes NEWSAPI_KEY from the environment, so the key exists only
+    # in Streamlit secrets, the second source the README documents.
+    at, _, fetch = dashboard
+    at.secrets["NEWSAPI_KEY"] = "secrets-only-canary"
+    at.run()
+    assert not at.exception
+    assert not any("NEWSAPI_KEY" in info.value for info in at.info)
+    at.button[0].click().run()
+    assert fetch.call_args.args[5] is True  # has_key: news is requested
+
+
+def test_headline_dollar_amounts_are_not_rendered_as_math(dashboard):
+    at, _, fetch = dashboard
+    result, cfg = fetch.return_value
+    result.articles = [
+        {
+            "title": "Apple hits $200 as Microsoft falls to $400",
+            "source": "Wire",
+            "url": "https://news.test/a",
+            "sentiment": 0.4,
+        }
+    ]
+    at.run().button[0].click().run()
+    assert not at.exception
+    headline = next(m.value for m in at.markdown if "Apple hits" in m.value)
+    assert r"\$200" in headline and r"\$400" in headline
+
+
+def _fold_summary(mase):
+    return {"mase": mase, "folds": 12.0, "attempted_folds": 12.0, "mase_folds": 12.0}
+
+
+@pytest.mark.parametrize(
+    "model_mase, verdict, color",
+    [
+        # Better than seasonal-naive but worse than naive: the old headline said "beats".
+        (0.80, "worse than naive (0.65)", "RED"),
+        (0.60, "beats naive (0.65)", "GREEN"),
+    ],
+)
+def test_backtest_verdict_names_the_best_baseline_in_a_matching_color(
+    dashboard, model_mase, verdict, color
+):
+    from streamlit.proto.Metric_pb2 import Metric as MetricProto
+
+    at, _, fetch = dashboard
+    result, _ = fetch.return_value
+    result.backtest = {
+        "holt_winters": _fold_summary(model_mase),
+        "naive": _fold_summary(0.65),
+        "seasonal_naive": _fold_summary(1.40),
+        "drift": _fold_summary(0.70),
+    }
+    at.run().button[0].click().run()
+    assert not at.exception
+    metric = next(m for m in at.metric if m.label == "Backtest MASE (vs best baseline)")
+    assert metric.value == f"{model_mase:.2f}"
+    assert metric.delta == verdict
+    # Words carry no sign, so the color has to be set from the outcome itself.
+    assert MetricProto.MetricColor.Name(metric.proto.color) == color
+    assert MetricProto.MetricDirection.Name(metric.proto.direction) == "NONE"
+
+
+def test_backtest_verdict_is_neutral_when_folds_are_incomplete(dashboard):
+    from streamlit.proto.Metric_pb2 import Metric as MetricProto
+
+    at, _, fetch = dashboard
+    result, _ = fetch.return_value
+    partial = {**_fold_summary(0.60), "folds": 11.0, "mase_folds": 11.0}
+    result.backtest = {"holt_winters": partial, "naive": _fold_summary(0.65)}
+    at.run().button[0].click().run()
+    assert not at.exception
+    metric = next(m for m in at.metric if m.label == "Backtest MASE (vs best baseline)")
+    assert metric.delta == "comparison unavailable (incomplete folds)"
+    assert MetricProto.MetricColor.Name(metric.proto.color) == "GRAY"
+
+
 def test_dashboard_simulation_cache_and_distinct_history(dashboard, monkeypatch):
     at, cfg, _ = dashboard
     compute = Mock(wraps=app.run_simulation)

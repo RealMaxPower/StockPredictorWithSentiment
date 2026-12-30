@@ -103,6 +103,44 @@ def test_month_end_itself_is_excluded_by_exclusive_end():
     assert monthly.index.tolist() == [pd.Timestamp("2024-01-31")]
 
 
+def _daily(first: str, last: str) -> pd.DataFrame:
+    days = pd.bdate_range(first, last)
+    return pd.DataFrame({"Close": np.linspace(100.0, 150.0, len(days))}, index=days)
+
+
+def test_future_end_does_not_complete_the_month_in_progress():
+    # Run on 2026-12-29 with data through the 28th: asking for "everything up to
+    # 2027-01-01" must not label December complete using the December 28 bar.
+    frame = _daily("2026-01-01", "2026-12-28")
+    monthly, warns = data.to_monthly(frame, "TEST", end="2027-01-01", today="2026-12-29")
+    assert monthly.index[-1] == pd.Timestamp("2026-11-30")
+    assert any("in the future" in warning for warning in warns)
+    assert any("incomplete month" in warning and "2026-12" in warning for warning in warns)
+
+
+def test_far_future_end_is_clamped_instead_of_reporting_missing_months():
+    frame = _daily("2026-01-01", "2026-12-28")
+    monthly, warns = data.to_monthly(frame, "TEST", end="2027-03-01", today="2026-12-29")
+    assert monthly.index[-1] == pd.Timestamp("2026-11-30")
+    assert len(monthly) == 11
+    assert any("in the future" in warning for warning in warns)
+
+
+def test_end_on_or_before_today_is_not_clamped():
+    frame = _daily("2026-01-01", "2026-11-30")
+    monthly, warns = data.to_monthly(frame, "TEST", end="2026-12-01", today="2026-12-01")
+    assert monthly.index[-1] == pd.Timestamp("2026-11-30")
+    assert not any("in the future" in warning for warning in warns)
+
+
+def test_month_is_complete_once_today_has_passed_its_end():
+    # Same request as the first test, made after the month closed with full data.
+    frame = _daily("2026-01-01", "2026-12-31")
+    monthly, warns = data.to_monthly(frame, "TEST", end="2027-01-01", today="2027-01-01")
+    assert monthly.index[-1] == pd.Timestamp("2026-12-31")
+    assert warns == []
+
+
 def test_missing_months_are_not_compressed():
     frame = pd.DataFrame(
         {"Close": [100.0, 110.0]}, index=pd.to_datetime(["2024-01-31", "2024-03-31"])

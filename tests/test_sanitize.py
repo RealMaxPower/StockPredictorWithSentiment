@@ -84,6 +84,12 @@ def test_escape_markdown_handles_none():
     assert escape_markdown(None) == ""
 
 
+def test_escape_markdown_keeps_dollar_amounts_out_of_latex():
+    # Streamlit renders "$...$" as LaTeX, so two prices in a headline become math.
+    out = escape_markdown("Apple hits $200 as Microsoft falls to $400")
+    assert out == r"Apple hits \$200 as Microsoft falls to \$400"
+
+
 class TestSafeUrl:
     @pytest.mark.parametrize(
         "url",

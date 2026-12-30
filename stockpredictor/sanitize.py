@@ -25,8 +25,10 @@ import re
 _TICKER_RE = re.compile(r"^[A-Z0-9^][A-Z0-9.\-^=]{0,14}$")
 
 # Markdown delimiters that could let untrusted text break out of a link label,
-# inject emphasis, or smuggle an image/link of its own.
-_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!~|<>])")
+# inject emphasis, or smuggle an image/link of its own. "$" is included because
+# Streamlit renders "$...$" as LaTeX, which garbles any headline that quotes two
+# dollar amounts ("hits $200 as rival falls to $400").
+_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!~|<>$])")
 
 # Characters that must not appear in a markdown link target, since they would
 # close the "(...)" or otherwise change where the link points.
@@ -54,7 +56,8 @@ def scrub(value: object) -> str:
 def sanitize_ticker(raw: str) -> str:
     """Normalize and validate a ticker symbol; raise ``ValueError`` if invalid."""
     ticker = raw.strip().upper()
-    if not _TICKER_RE.match(ticker):
+    # fullmatch, not match: "$" in the pattern would also accept a trailing newline.
+    if not _TICKER_RE.fullmatch(ticker):
         raise ValueError(f"Invalid ticker symbol: {raw!r}")
     return ticker
 

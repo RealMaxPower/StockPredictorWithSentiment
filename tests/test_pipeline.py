@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from stockpredictor import pipeline
 
@@ -40,6 +41,21 @@ def test_persist_outputs_writes_files(cfg, fake_downloader, fake_news_client, tm
     payload = json.loads(open(paths["metrics"]).read())
     assert set(payload["intervals"]) == {"80", "95"}
     assert "holt_winters" in payload["backtest"]
+
+
+def test_html_charts_share_one_offline_plotly_bundle(cfg, fake_downloader, tmp_path):
+    pytest.importorskip("plotly")
+    res = pipeline.run_ticker("NVDA", cfg, price_downloader=fake_downloader, run_backtest=False)
+    forecast_paths = pipeline.persist_outputs(res, str(tmp_path), cfg)
+    report = pipeline.run_simulation("NVDA", cfg, monthly=res.monthly)
+    sim_paths = pipeline.persist_simulation_outputs(report, str(tmp_path), cfg)
+    bundle = tmp_path / "plotly.min.js"
+    # Offline viewing still works: the library sits next to the charts...
+    assert bundle.exists() and bundle.stat().st_size > 1_000_000
+    for chart in (forecast_paths["html"], sim_paths["sim_html"]):
+        # ...but each chart references it instead of embedding megabytes of its own.
+        assert os.path.getsize(chart) < 500_000
+        assert 'src="plotly.min.js"' in open(chart, encoding="utf-8").read()
 
 
 def test_run_ticker_records_which_scorer_ran(cfg, fake_downloader, fake_news_client):

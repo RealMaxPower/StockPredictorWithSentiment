@@ -56,6 +56,95 @@ def test_metrics_basic():
     assert fc.directional_accuracy(y, p, anchor=9.0) == 1.0
 
 
+def test_directional_accuracy_is_measured_from_the_forecast_origin():
+    # Origin 100. The forecast calls "up" at every step; the price is above the
+    # origin at steps 1 and 3 only.
+    y = np.array([101.0, 99.0, 102.0])
+    p = np.array([100.5, 101.0, 101.5])
+    assert fc.directional_accuracy(y, p, anchor=100.0) == pytest.approx(2 / 3)
+
+
+def test_directional_accuracy_ignores_prices_the_forecast_never_saw():
+    # The forecast says "up" at every step, and the price does rise from the origin,
+    # only faster than forecast. The old rule compared each forecast with the
+    # previous *realized* price, read steps 2 and 3 as "down" calls, and scored 1/3
+    # using prices the forecast never had.
+    y = np.array([101.0, 103.0, 104.0])
+    p = np.array([100.5, 100.8, 101.2])
+    assert fc.directional_accuracy(y, p, anchor=100.0) == 1.0
+    # A forecast that calls "down" throughout is wrong on the same path.
+    assert fc.directional_accuracy(y, np.array([99.8, 99.6, 99.4]), anchor=100.0) == 0.0
+
+
+def test_flat_forecast_makes_no_directional_call():
+    # The naive baseline predicts the origin itself, so it has no direction to be
+    # right or wrong about. It used to score 0.0 here, as if always wrong.
+    y = np.array([101.0, 102.0, 103.0])
+    assert np.isnan(fc.directional_accuracy(y, np.full(3, 100.0), anchor=100.0))
+    # Steps without a call are left out; the remaining call is scored on its own.
+    partly_flat = np.array([100.0, 100.0, 104.0])
+    assert fc.directional_accuracy(y, partly_flat, anchor=100.0) == 1.0
+
+
+def test_directional_accuracy_rejects_mismatched_lengths():
+    with pytest.raises(ValueError):
+        fc.directional_accuracy(np.array([1.0, 2.0]), np.array([1.0]), anchor=1.0)
+
+
+def test_backtest_gives_naive_no_directional_score(monthly, cfg):
+    summary = fc.backtest(monthly, cfg)
+    assert np.isnan(summary["naive"]["directional"])
+    assert 0.0 <= summary["holt_winters"]["directional"] <= 1.0
+
+
+def _folds(mase, n=12.0):
+    return {"mase": mase, "folds": n, "attempted_folds": n, "mase_folds": n}
+
+
+def test_strongest_baseline_is_the_lowest_mase_not_a_fixed_choice():
+    summary = {
+        "holt_winters": _folds(0.70),
+        "naive": _folds(0.65),
+        "seasonal_naive": _folds(1.40),
+        "drift": _folds(0.68),
+    }
+    assert fc.strongest_baseline(summary) == "naive"
+    summary["drift"] = _folds(0.60)
+    assert fc.strongest_baseline(summary) == "drift"
+
+
+def test_strongest_baseline_skips_incomparable_folds():
+    summary = {
+        "holt_winters": _folds(0.70),
+        "naive": {**_folds(0.10), "folds": 3.0},  # failed folds: not comparable
+        "seasonal_naive": _folds(1.40),
+        "drift": _folds(float("nan")),
+    }
+    assert fc.strongest_baseline(summary) == "seasonal_naive"
+    assert fc.strongest_baseline({"holt_winters": _folds(0.7)}) is None
+    assert fc.strongest_baseline({}) is None
+
+
+def test_backtest_default_scores_three_dozen_points_and_counts_them(monthly, cfg):
+    summary = fc.backtest(monthly, cfg)
+    hw = summary["holt_winters"]
+    assert cfg.backtest_folds * cfg.backtest_horizon == 36
+    assert hw["folds"] == cfg.backtest_folds
+    assert hw["coverage_points"] == 36
+    assert "coverage_points" not in summary["naive"]  # only models with intervals
+
+
+def test_seasonal_off_fits_trend_only_and_changes_the_forecast(monthly, cfg):
+    from dataclasses import replace
+
+    auto = fc.forecast_with_intervals(monthly, cfg)
+    off = fc.forecast_with_intervals(monthly, replace(cfg, seasonal="off"))
+    assert auto.seasonal_used is True
+    assert off.seasonal_used is False
+    assert set(off.intervals) == {80, 95}
+    assert not np.allclose(auto.point.to_numpy(), off.point.to_numpy())
+
+
 def test_mase_below_one_when_better_than_naive():
     train = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
     y = np.array([7.0, 8.0])
