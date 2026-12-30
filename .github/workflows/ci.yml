@@ -116,4 +116,8 @@ jobs:
         # Audit the project's pinned runtime deps. Bare `pip-audit` scans the
         # *current environment*, which here is just pip-audit's own install --
         # so it never actually looked at our dependency tree.
-        run: pip-audit --strict -r requirements.txt
+        #
+        # TEMPORARY: CVE-2026-137940 (pillow <= 13.0.0, via matplotlib) has no fixed
+        # release yet. It needs an ImageMath divide/modulo on a crafted image; we
+        # only save charts. Drop the flag once pillow ships a fix.
+        run: pip-audit --strict -r requirements.txt --ignore-vuln CVE-2026-137940
