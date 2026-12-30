@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import pandas as pd
@@ -74,7 +74,10 @@ class FinBertScorer:
     def score(self, text: str) -> float:
         if not text:
             return 0.0
-        scores = {d["label"].lower(): d["score"] for d in self._pipe(text[:512])[0]}
+        # Any: transformers annotates this as list[dict], but top_k=None nests one
+        # list of label dicts per input.
+        output: Any = self._pipe(text[:512])
+        scores = {d["label"].lower(): d["score"] for d in output[0]}
         return float(scores.get("positive", 0.0) - scores.get("negative", 0.0))
 
 
