@@ -80,6 +80,20 @@ TARGET_VOL = 0.10  # annualized volatility target for vol-sizing
 KELLY_FRACTION = 0.25  # fractional Kelly (full Kelly is never the default)
 CONFIDENCE_FLOOR = 0.0  # minimum signal confidence to take any position
 MIN_EXCESS_RETURN = 0.0  # per-period excess return (μ−rf) required to go long
+# Signal construction. Both switches default to the behavior the published study
+# (docs/RESULTS.md) was run with; turning either on is a separately identified variant.
+#
+# σ: the model's simulated one-step band runs narrow, most of all on short histories.
+# When calibration is on, σ is multiplied by the root-mean-square of the model's own
+# recent standardized one-step errors, each one forecast and scored using only prices
+# up to the rebalance date. The window is rolling because the model's overconfidence
+# shrinks as its history grows, so old errors overstate the correction.
+CALIBRATE_SIGMA = False
+SIGMA_CALIBRATION_WINDOW = 60  # most recent scored one-step forecasts used (5 years)
+SIGMA_CALIBRATION_MIN_ERRORS = 12  # with fewer scored forecasts σ is left unscaled
+# μ: the fit is in log space, so its point forecast is the *median* price. "mean"
+# converts it to the arithmetic mean with the log-normal exp(σ²/2) factor.
+RETURN_ESTIMATE = "median"
 SIM_WARMUP_MONTHS = MIN_MONTHS_FOR_ANY_FIT  # history needed before the first trade
 HOLDOUT_PERIODS = 12  # descriptive final-period slice, not protected validation
 # Below this many rebalances, annualized CAGR/Sharpe are extrapolated from too few
@@ -148,6 +162,9 @@ class AppConfig:
     confidence_floor: float = CONFIDENCE_FLOOR
     min_excess_return: float = MIN_EXCESS_RETURN  # per-period μ−rf above which we go long
     sizing_method: str = "vol"  # "vol" (volatility targeting) | "kelly"
+    # Signal construction (opt-in; the defaults are the published study's signal).
+    calibrate_sigma: bool = CALIBRATE_SIGMA  # scale σ by recent out-of-sample one-step errors
+    return_estimate: str = RETURN_ESTIMATE  # "median" (log-space point) | "mean" (log-normal)
     holdout_periods: int = HOLDOUT_PERIODS
 
     def __post_init__(self) -> None:
@@ -228,6 +245,11 @@ class AppConfig:
             raise ValueError("sentiment_model must be 'vader' or 'finbert'")
         if self.sizing_method not in ("vol", "kelly"):
             raise ValueError("sizing_method must be 'vol' or 'kelly'")
+        # Strictly a bool: it is part of the experiment identity, where 1 and True differ.
+        if not isinstance(self.calibrate_sigma, bool):
+            raise ValueError("calibrate_sigma must be True or False")
+        if self.return_estimate not in ("median", "mean"):
+            raise ValueError("return_estimate must be 'median' or 'mean'")
 
 
 def setup_logging(level: str = "INFO") -> logging.Logger:

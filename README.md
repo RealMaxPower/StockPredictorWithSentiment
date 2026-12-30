@@ -125,7 +125,9 @@ command if it's missing; it never falls back to VADER.
 Paper-trading simulation (see [below](#simulated-betting--position-sizing-paper-trading)):
 `--simulate`, `--sizing {vol,kelly}`, `--rf-rate`, `--commission-bps`, `--spread-bps`,
 `--slippage-bps`, `--fixed-fee`, `--initial-capital`, `--target-vol`,
-`--kelly-fraction`, `--holdout`. Invalid settings fail before any download.
+`--kelly-fraction`, `--holdout`, and the two opt-in signal corrections
+`--calibrate-sigma` and `--return-estimate {median,mean}`
+(see [below](#two-opt-in-signal-corrections)). Invalid settings fail before any download.
 
 Each run writes, per ticker, into `stock_plots/YYYY-MM-DD/`:
 `TICKER_forecasts.png`, `TICKER_forecast.html` (interactive), `TICKER_news.json`,
@@ -223,6 +225,50 @@ are recorded in [`docs/RESULTS.md`](docs/RESULTS.md) and
 [`docs/PHASE5_DECISION.md`](docs/PHASE5_DECISION.md), with a reproducible snapshot
 workflow. The separate Phase 5 predictability screen remains unvalidated.
 
+### Two opt-in signal corrections
+
+Both are off by default, so the published study still reproduces exactly. Each one is
+part of the simulation's `variant_id`, so a run with either is a separate experiment.
+
+**`--calibrate-sigma`.** The signal's σ is read off the model's simulated one-step
+band, and that band runs narrow. With this flag, σ is multiplied by the root-mean-square
+of the model's last 60 standardized one-step errors: each month's forecast error divided
+by the σ the model claimed for it. Every one of those forecasts is fitted and scored
+using only prices up to the rebalance date. Until 12 forecasts have been scored, σ is
+left as it is. The window is rolling because the model is most overconfident on short
+histories, so old errors overstate the correction.
+
+**`--return-estimate mean`.** The fit is on log prices, so its point forecast is the
+*median* price, and the median return understates the arithmetic expected return by
+about σ²/2. That is roughly 0.25% a month at 7% monthly volatility, against a risk-free
+hurdle of 0.33% a month at the default 4% rate. `mean` uses `(1 + μ)·exp(σ²/2) − 1`,
+with the calibrated σ when both flags are on. It moves the entry gate and the Kelly
+fraction. Volatility targeting sizes on σ alone, so there only the gate moves.
+
+Measured on six series (AAPL, MSFT and NVDA from 2015 to April 2026, plus three
+synthetic random walks), with `scripts/evaluate_forecasts.py` for coverage and the
+simulator for the rest:
+
+| Signal | Band coverage (nominal 80% / 95%) | Months in market | Average weight (vol) | CAGR / Sharpe (vol) | CAGR / Sharpe (Kelly) |
+|---|---|---|---|---|---|
+| Default | 75.4% / 92.4% | 60% | 0.22 | 7.4% / 0.35 | 12.8% / 0.32 |
+| `--calibrate-sigma` | 81.8% / 95.0% | 60% | 0.19 | 6.7% / 0.33 | 10.2% / 0.26 |
+| `--return-estimate mean` | 75.4% / 92.6% | 64% | 0.24 | 7.6% / 0.38 | 13.4% / 0.33 |
+| Both | 82.4% / 95.1% | 65% | 0.21 | 7.1% / 0.38 | 11.3% / 0.29 |
+
+Coverage is over 945 one-step forecasts made with at least 24 months of history; the
+other columns are averages over the six simulations. By series, the 80% band held
+71% to 77% of the time by default and 75% to 88% with calibration.
+
+Read it this way. Calibration raised σ by 18% on average, which means smaller
+positions: less volatility and drawdown, and less return. The mean estimate keeps the
+strategy in the market a little more often. Neither changed a single verdict against
+buy-and-hold or cash on any of the six series, and neither is a source of edge. Two
+limits: the window of 60 and the minimum of 12 were chosen on these same six series,
+so the calibrated coverage is in-sample for that choice; and calibration cannot act in
+the first 18 months of a history. With under two years of history the 80% band held
+63% of the time by default and 67% with calibration.
+
 ### Known limitation: survivorship bias
 
 yfinance serves only **currently-listed** tickers, so any multi-name or
@@ -259,7 +305,8 @@ asks the question properly: for every month-end with enough history, on every pr
 snapshot you give it, it compares the shipped model (`--seasonal auto`), the same model
 without the seasonal term (`--seasonal off`), a damped-trend candidate, and the three
 baselines against the naive forecast at 1, 3, and 12 months, and reports how often the
-one-step 80%/95% bands held.
+one-step 80%/95% bands held. It also scores the trading signal's own band, with the
+model's σ and with `--calibrate-sigma`, on the same forecasts.
 
 ```bash
 # One TICKER.csv per symbol with Date and adjusted Close columns; nothing is downloaded.

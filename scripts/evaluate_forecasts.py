@@ -18,7 +18,8 @@ horizon. The error is the absolute difference of log prices, so it is comparable
 across price levels. Scores are reported relative to the naive forecast on the
 identical origins: below 1.00 is better than naive, above 1.00 is worse. The two
 production Holt-Winters variants also report how often their one-step 80% and 95%
-bands contained the realized price.
+bands contained the realized price, and how often the trading signal's own band
+(expected return ± z·σ) did, with σ as shipped and with ``--calibrate-sigma``.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ import warnings
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 import numpy as np
@@ -37,13 +39,17 @@ import pandas as pd
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
 from scripts.regenerate_results import _read_snapshot, _versions, _write_json
-from stockpredictor import config, data, forecast
+from stockpredictor import config, data, forecast, signals
 from stockpredictor.reproducibility import code_version, data_fingerprint
 from stockpredictor.sanitize import sanitize_ticker
 
 REFERENCE = "naive"
 # Production models report one-step interval coverage; the rest are point-only.
 INTERVAL_MODELS = ("hw_seasonal_auto", "hw_seasonal_off")
+# The simulated-trading signal sizes positions from σ. Its band is scored with the
+# model's σ (the default) and with the calibrated σ, on the same origins.
+SIGNAL_SIGMAS = {"model": False, "calibrated": True}
+_Z = {coverage: NormalDist().inv_cdf(0.5 + coverage / 200) for coverage in (80, 95)}
 MODELS = {
     "hw_seasonal_auto": "Holt-Winters as shipped: log space, seasonal once history allows",
     "hw_seasonal_off": "Holt-Winters with --seasonal off: log space, level + trend only",
@@ -107,6 +113,24 @@ def _mean(values: list[float]) -> float:
     return float(np.mean(values)) if values else float("nan")
 
 
+def _coverage(inside: dict[int, list[bool]]) -> dict[str, Any]:
+    return {
+        "80": _mean([float(v) for v in inside[80]]),
+        "95": _mean([float(v) for v in inside[95]]),
+        "points": len(inside[95]),
+    }
+
+
+def _pool(cells: list[dict[str, Any]]) -> dict[str, Any]:
+    """Coverage over every ticker's points; a ticker with more points weighs more."""
+    points = sum(cell["points"] for cell in cells)
+    pooled: dict[str, Any] = {"points": points}
+    for coverage in ("80", "95"):
+        hits = sum(cell[coverage] * cell["points"] for cell in cells if cell["points"])
+        pooled[coverage] = hits / points if points else float("nan")
+    return pooled
+
+
 def evaluate_series(
     monthly: pd.Series, cfg: config.AppConfig, horizons: list[int], min_history: int
 ) -> dict[str, Any]:
@@ -119,6 +143,16 @@ def evaluate_series(
     prices = monthly.to_numpy(dtype=float)
     errors: dict[str, dict[int, list[float]]] = {m: {h: [] for h in horizons} for m in MODELS}
     inside: dict[str, dict[int, list[bool]]] = {m: {80: [], 95: []} for m in INTERVAL_MODELS}
+    signal_fn = signals.make_signal_fn(cfg)
+    signal_cfgs = {
+        model: {
+            label: replace(model_cfg, calibrate_sigma=on) for label, on in SIGNAL_SIGMAS.items()
+        }
+        for model, model_cfg in zip(INTERVAL_MODELS, (cfg_auto, cfg_off), strict=True)
+    }
+    signal_inside: dict[str, dict[str, dict[int, list[bool]]]] = {
+        m: {label: {80: [], 95: []} for label in SIGNAL_SIGMAS} for m in INTERVAL_MODELS
+    }
     skipped = 0
 
     for i in range(min_history - 1, n - 1):
@@ -154,6 +188,18 @@ def evaluate_series(
                 if band is not None:
                     lower, upper = float(band[0].iloc[0]), float(band[1].iloc[0])
                     inside[name][coverage].append(lower <= prices[i + 1] <= upper)
+        # The signal sees the same history. Calibration scores earlier one-step
+        # forecasts inside it, never the month being predicted here.
+        realized = prices[i + 1] / prices[i] - 1.0
+        for name, by_sigma in signal_cfgs.items():
+            try:
+                found = {label: signal_fn(history, c) for label, c in by_sigma.items()}
+            except Exception:  # noqa: BLE001, S112 - unscored for both σ; "points" shows it
+                continue
+            for label, signal in found.items():
+                miss = abs(realized - signal.expected_return)
+                for coverage, z in _Z.items():
+                    signal_inside[name][label][coverage].append(miss <= z * signal.uncertainty)
 
     mean_error = {m: {str(h): _mean(errors[m][h]) for h in horizons} for m in MODELS}
     relative = {
@@ -170,12 +216,9 @@ def evaluate_series(
         "skipped_origins": skipped,
         "mean_abs_log_error": mean_error,
         "relative_to_naive": relative,
-        "one_step_coverage": {
-            m: {
-                "80": _mean([float(v) for v in inside[m][80]]),
-                "95": _mean([float(v) for v in inside[m][95]]),
-                "points": len(inside[m][95]),
-            }
+        "one_step_coverage": {m: _coverage(inside[m]) for m in INTERVAL_MODELS},
+        "signal_band_coverage": {
+            m: {label: _coverage(signal_inside[m][label]) for label in SIGNAL_SIGMAS}
             for m in INTERVAL_MODELS
         },
     }
@@ -188,18 +231,17 @@ def _summarize(entries: list[dict[str, Any]], horizons: list[int]) -> dict[str, 
         values = [entry["relative_to_naive"][model][str(horizon)] for entry in ok]
         return [value for value in values if math.isfinite(value)]
 
-    pooled_coverage = {}
-    for model in INTERVAL_MODELS:
-        points = sum(entry["one_step_coverage"][model]["points"] for entry in ok)
-        pooled_coverage[model] = {"points": points}
-        for coverage in ("80", "95"):
-            hits = sum(
-                entry["one_step_coverage"][model][coverage]
-                * entry["one_step_coverage"][model]["points"]
-                for entry in ok
-                if entry["one_step_coverage"][model]["points"]
-            )
-            pooled_coverage[model][coverage] = hits / points if points else float("nan")
+    pooled_coverage = {
+        model: _pool([entry["one_step_coverage"][model] for entry in ok])
+        for model in INTERVAL_MODELS
+    }
+    pooled_signal = {
+        model: {
+            label: _pool([entry["signal_band_coverage"][model][label] for entry in ok])
+            for label in SIGNAL_SIGMAS
+        }
+        for model in INTERVAL_MODELS
+    }
     return {
         "tickers_scored": len(ok),
         "mean_of_ticker_ratios": {
@@ -210,6 +252,7 @@ def _summarize(entries: list[dict[str, Any]], horizons: list[int]) -> dict[str, 
             for model in MODELS
         },
         "one_step_coverage_pooled": pooled_coverage,
+        "signal_band_coverage_pooled": pooled_signal,
     }
 
 
@@ -233,6 +276,16 @@ def _print_report(
     print("\nOne-step band coverage, pooled over tickers (nominal 80% / 95%)")
     for model, row in summary["one_step_coverage_pooled"].items():
         print(f"  {model.ljust(18)} {row['80']:.1%} / {row['95']:.1%} over {row['points']} points")
+    print("\nTrading-signal band coverage, expected return ± z·σ (nominal 80% / 95%)")
+    for model, by_sigma in summary["signal_band_coverage_pooled"].items():
+        for label, row in by_sigma.items():
+            cells = [entry["signal_band_coverage"][model][label] for entry in ok]
+            by_ticker = [cell["80"] for cell in cells if cell["points"]]
+            spread = f"{min(by_ticker):.1%} to {max(by_ticker):.1%}" if by_ticker else "n/a"
+            print(
+                f"  {model.ljust(18)} {(label + ' σ').ljust(13)} {row['80']:.1%} / {row['95']:.1%}"
+                f" over {row['points']} points (80% by ticker: {spread})"
+            )
     for entry in entries:
         if entry["status"] != "ok":
             print(f"\n  {entry['ticker']}: FAILED - {entry['error']['message']}")
@@ -327,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
                     "min_history": args.min_history,
                     "seasonal_periods": cfg.seasonal_periods,
                     "min_months_seasonal": cfg.min_months_seasonal,
+                    "sigma_calibration_window": config.SIGMA_CALIBRATION_WINDOW,
+                    "sigma_calibration_min_errors": config.SIGMA_CALIBRATION_MIN_ERRORS,
                 },
                 "metric": (
                     "Mean absolute log-price error, relative to the naive forecast on the "

@@ -271,6 +271,38 @@ def test_no_pause_between_tickers_when_nothing_was_downloaded(
     assert pauses == []  # both tickers came from the price cache, and there is no news
 
 
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ([], (False, "median")),
+        (["--calibrate-sigma"], (True, "median")),
+        (["--return-estimate", "mean"], (False, "mean")),
+        (["--calibrate-sigma", "--return-estimate", "mean"], (True, "mean")),
+        (["--no-calibrate-sigma", "--return-estimate", "median"], (False, "median")),
+    ],
+)
+def test_signal_flags_reach_the_simulation(flags, expected, fake_downloader, tmp_path, monkeypatch):
+    monkeypatch.delenv("NEWSAPI_KEY", raising=False)
+    monkeypatch.setattr(data, "_default_downloader", fake_downloader)
+    seen = []
+    monkeypatch.setattr(
+        cli, "_run_and_print_simulation", lambda _ticker, cfg, *_rest: seen.append(cfg)
+    )
+    args = ["--tickers", "NVDA", "--start", "2015-01-01", "--end", "2024-12-31"]
+    args += ["--outdir", str(tmp_path), "--no-backtest", "--no-cache", "--simulate", *flags]
+    assert cli.main(args) == 0
+    (cfg,) = seen
+    assert (cfg.calibrate_sigma, cfg.return_estimate) == expected
+
+
+def test_unknown_return_estimate_is_rejected_by_the_parser():
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            ["-t", "NVDA", "-s", "2015-01-01", "-e", "2024-12-31", "--return-estimate", "mode"]
+        )
+    assert exc.value.code == 2
+
+
 def test_seasonal_flag_reaches_the_forecast(fake_downloader, tmp_path, monkeypatch):
     import json
 
