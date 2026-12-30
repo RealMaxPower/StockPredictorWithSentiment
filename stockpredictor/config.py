@@ -24,8 +24,17 @@ INTERVAL_ALPHAS = (0.05, 0.20)
 # which smooths the series and flatters every skill metric (diagnostics only).
 MONTHLY_AGG = "last"
 
+# Seasonal term in the Holt-Winters fit: "auto" adds it once there are
+# MIN_MONTHS_FOR_SEASONAL months of history; "off" fits level + trend only. Twelve
+# seasonal states are a lot to estimate from a few years of prices, so "off" is
+# offered as a measured alternative (see scripts/evaluate_forecasts.py).
+SEASONAL_MODE = "auto"
+
 # --- Backtest defaults -------------------------------------------------------
-BACKTEST_FOLDS = 4
+# 12 folds x 3 months = 36 held-out points. The earlier 4 folds gave 12, too few
+# to tell a model from a baseline or to estimate interval coverage. A shorter
+# history simply yields fewer folds, which the summary reports.
+BACKTEST_FOLDS = 12
 BACKTEST_HORIZON = 3  # months predicted per fold
 
 # --- Sentiment tilt defaults -------------------------------------------------
@@ -34,13 +43,19 @@ BACKTEST_HORIZON = 3  # months predicted per fold
 # constant of SENTIMENT_DECAY_TAU months. This replaces the old, unbounded
 # ``forecast * (1 + sentiment)`` which let a single headline move every month
 # by up to 100%.
+#
+# With these defaults the scale, not the cap, is what binds: effective sentiment
+# lies in [-1, 1], so the month-1 tilt is at most SENTIMENT_K = 2%. The 5% cap only
+# matters if SENTIMENT_K is raised above it.
 SENTIMENT_K = 0.02
-SENTIMENT_MAX_ADJ = 0.05  # +/- 5% cap on month 1
+SENTIMENT_MAX_ADJ = 0.05  # hard +/- 5% cap on month 1 (a backstop; see above)
 SENTIMENT_DECAY_TAU = 2.5  # months
 
 # --- News defaults -----------------------------------------------------------
 NEWS_LOOKBACK_DAYS = 30
-PAGE_SIZE = 5
+# One request costs the same quota whatever its size, and sentiment confidence
+# needs 8 distinct articles to reach 1, which the old default of 5 could never do.
+PAGE_SIZE = 20
 MAX_RETRIES = 3
 REQUEST_TIMEOUT = 10
 INTER_TICKER_SLEEP = 1.0
@@ -97,6 +112,7 @@ class AppConfig:
     seasonal_periods: int = SEASONAL_PERIODS
     min_months_seasonal: int = MIN_MONTHS_FOR_SEASONAL
     monthly_agg: str = MONTHLY_AGG  # "last" (month-end close) | "mean" (within-month average)
+    seasonal: str = SEASONAL_MODE  # "auto" (seasonal once history allows) | "off"
 
     page_size: int = PAGE_SIZE
     news_lookback_days: int = NEWS_LOOKBACK_DAYS
@@ -206,6 +222,8 @@ class AppConfig:
             raise ValueError("sentiment_max_adj must be below 1")
         if self.monthly_agg not in ("last", "mean"):
             raise ValueError("monthly_agg must be 'last' or 'mean'")
+        if self.seasonal not in ("auto", "off"):
+            raise ValueError("seasonal must be 'auto' or 'off'")
         if self.sentiment_model not in ("vader", "finbert"):
             raise ValueError("sentiment_model must be 'vader' or 'finbert'")
         if self.sizing_method not in ("vol", "kelly"):

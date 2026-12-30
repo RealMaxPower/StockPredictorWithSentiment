@@ -118,6 +118,7 @@ def variant_config(cfg: config.AppConfig) -> dict[str, object]:
         "start",
         "end",
         "monthly_agg",
+        "seasonal",
         "seasonal_periods",
         "min_months_seasonal",
         "commission_bps",

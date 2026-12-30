@@ -138,6 +138,36 @@ def test_old_historical_snapshot_expires_and_refetches_as_a_whole():
         pd.testing.assert_frame_equal(second, cached, check_freq=False)
 
 
+def test_expired_snapshots_are_pruned_and_fresh_ones_kept():
+    with store.Store(":memory:") as s:
+        cached_dl = store.make_cached_downloader(s, _range_downloader)
+        cached_dl("OLD", start="2023-01-01", end="2024-01-01")
+        cached_dl("OLD", start="2022-01-01", end="2024-01-01")
+        s.conn.execute("UPDATE price_snapshots SET fetched_at='2020-01-01T00:00:00.000000'")
+        # Any later download prunes what can no longer be served.
+        cached_dl("NEW", start="2023-01-01", end="2024-01-01")
+        rows = s.conn.execute("SELECT ticker FROM price_snapshots").fetchall()
+        assert [row["ticker"] for row in rows] == ["NEW"]
+        assert s.cached_prices("NEW", "2023-01-01", "2024-01-01") is not None
+
+
+def test_prune_respects_the_callers_ttl():
+    with store.Store(":memory:") as s:
+        s.upsert_prices(
+            "TEST",
+            _range_downloader("TEST", "2023-01-01", "2024-01-01"),
+            start="2023-01-01",
+            end="2024-01-01",
+        )
+        ten_days_ago = (pd.Timestamp.now() - pd.Timedelta(days=10)).isoformat(
+            timespec="microseconds"
+        )
+        s.conn.execute("UPDATE price_snapshots SET fetched_at=?", (ten_days_ago,))
+        assert s.prune_price_snapshots(ttl_days=30) == 0  # still servable at this TTL
+        assert s.cached_prices("TEST", "2023-01-01", "2024-01-01", ttl_days=30) is not None
+        assert s.prune_price_snapshots(ttl_days=1) == 1
+
+
 def test_cache_requires_explicit_coverage_metadata():
     with store.Store(":memory:") as s:
         s.upsert_prices("TEST", _range_downloader("TEST", "2023-01-01", "2024-01-01"))

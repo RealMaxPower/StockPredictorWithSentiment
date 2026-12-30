@@ -47,6 +47,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--end", default="2025-01-01", help="Exclusive end date")
     parser.add_argument("--source-label", default="user-supplied adjusted-close snapshots")
     parser.add_argument("--sizing", choices=("vol", "kelly"), default="vol")
+    parser.add_argument(
+        "--seasonal",
+        choices=("auto", "off"),
+        default=config.SEASONAL_MODE,
+        help="Holt-Winters seasonal term; part of the recorded configuration identity",
+    )
     parser.add_argument("--rf-rate", type=float, default=config.RF_ANNUAL)
     parser.add_argument("--commission-bps", type=float, default=config.COMMISSION_BPS)
     parser.add_argument("--spread-bps", type=float, default=config.SPREAD_BPS)
@@ -98,6 +104,7 @@ def main(argv: list[str] | None = None, *, downloader: data.Downloader | None = 
             outdir=str(args.outdir),
             sentiment_enabled=False,
             use_cache=False,
+            seasonal=args.seasonal,
             sizing_method=args.sizing,
             rf_annual=args.rf_rate,
             commission_bps=args.commission_bps,

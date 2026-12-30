@@ -41,6 +41,63 @@ def test_company_map_dedup_and_lookup():
     assert news.ticker_to_company_name("ZZZZ") == "ZZZZ"  # passthrough
 
 
+@pytest.mark.parametrize(
+    ("ticker", "company"),
+    [("NOW", "ServiceNow"), ("T", "AT&T"), ("V", "Visa"), ("aapl", "Apple")],
+)
+def test_known_company_is_searched_by_name_without_the_bare_symbol(ticker, company):
+    # "NOW", "T" and "V" are ordinary words: OR-ing the symbol in matched anything.
+    assert news.build_query(ticker) == f'"{company}"'
+
+
+@pytest.mark.parametrize("ticker", ["ZZZZ", "ALL", "^GSPC"])
+def test_unknown_symbol_is_an_exact_phrase_that_needs_finance_context(ticker):
+    query = news.build_query(ticker)
+    assert query == f'"{ticker}" AND (stock OR shares OR earnings)'
+    assert " OR " + ticker not in query
+
+
+def test_query_reaches_the_client(cfg):
+    c = Client([ARTS])
+    news.fetch_articles(c, "NOW", end_date="2024-12-31", cfg=cfg, sleeper=NOOP)
+    assert c.calls[0]["q"] == '"ServiceNow"'
+
+
+def _article(title, url, published="2024-12-20T00:00:00Z"):
+    return {
+        "title": title,
+        "description": "d",
+        "url": url,
+        "source": {"name": "S"},
+        "publishedAt": published,
+    }
+
+
+def test_syndicated_copies_of_a_headline_count_once(cfg, caplog):
+    caplog.set_level("INFO")
+    c = Client(
+        [
+            {
+                "articles": [
+                    _article("Apple beats earnings", "https://a.test/1"),
+                    _article("  apple BEATS   earnings ", "https://b.test/2"),  # same story
+                    _article("Apple faces lawsuit", "https://c.test/3"),
+                    _article("", "https://d.test/4"),  # untitled: matched on URL
+                    _article(None, "https://d.test/4"),
+                ]
+            }
+        ]
+    )
+    out = news.fetch_articles(c, "AAPL", end_date="2024-12-31", cfg=cfg, sleeper=NOOP)
+    assert [a["url"] for a in out] == ["https://a.test/1", "https://c.test/3", "https://d.test/4"]
+    assert "dropped 2 duplicate headline(s)" in caplog.text
+
+
+def test_articles_without_title_or_url_are_all_kept():
+    blank = {"title": "", "description": "x", "url": None, "source": None, "publishedAt": None}
+    assert len(news._dedupe([dict(blank), dict(blank)])) == 2
+
+
 def test_unavailable_historical_window_returns_no_news(cfg):
     c = Client([{"code": "parameterInvalid", "message": "too far in the past"}, ARTS])
     out = news.fetch_articles(c, "AAPL", end_date="2024-12-31", cfg=cfg, sleeper=NOOP)
@@ -117,7 +174,7 @@ def _assert_private_details_not_logged(caplog, *private_values):
 
 
 @pytest.mark.parametrize(
-    "error_code", ["apiKeyInvalid", "private-code-canary", {"key": "private-code-canary"}]
+    "error_code", ["unexpectedError", "private-code-canary", {"key": "private-code-canary"}]
 )
 def test_provider_failure_logs_only_recognized_codes(cfg, caplog, error_code):
     private_message = "Authorization: Bearer private-message-canary"
@@ -132,10 +189,39 @@ def test_provider_failure_logs_only_recognized_codes(cfg, caplog, error_code):
     assert client.calls[0] == client.calls[1]
     _assert_private_details_not_logged(caplog, "private-code-canary", "private-message-canary")
     assert (
-        "apiKeyInvalid" in caplog.text
-        if error_code == "apiKeyInvalid"
+        "unexpectedError" in caplog.text
+        if error_code == "unexpectedError"
         else "unrecognized" in caplog.text
     )
+
+
+KEY_ERRORS = ["apiKeyInvalid", "apiKeyMissing", "apiKeyDisabled", "apiKeyExhausted"]
+
+
+@pytest.mark.parametrize("error_code", KEY_ERRORS)
+@pytest.mark.parametrize("raised", [False, True], ids=["response", "sdk-exception"])
+def test_rejected_key_stops_without_retry_or_backoff(cfg, caplog, error_code, raised):
+    # A rejected or exhausted key fails the same way every time; a retry would only
+    # add 2 s + 4 s of backoff per ticker and spend more of a used-up quota.
+    payload = {"code": error_code, "message": "Authorization: Bearer private-message-canary"}
+
+    class KeyRejected:
+        calls = 0
+
+        def get_everything(self, **kwargs):
+            self.calls += 1
+            if raised:
+                raise NewsAPIException(payload)
+            return payload
+
+    client = KeyRejected()
+    waits = []
+    assert news.fetch_articles(client, "AAPL", "2024-12-31", cfg, waits.append) == []
+    assert client.calls == 1
+    assert waits == []
+    assert error_code in caplog.text
+    assert "key rejected" in caplog.text
+    _assert_private_details_not_logged(caplog, "private-message-canary")
 
 
 @pytest.mark.parametrize(
@@ -143,7 +229,7 @@ def test_provider_failure_logs_only_recognized_codes(cfg, caplog, error_code):
     [
         RuntimeError("https://news.test/?apiKey=private-canary%2Fencoded"),
         NewsAPIException(
-            {"code": "apiKeyInvalid", "message": {"Authorization": "Bearer private-canary"}}
+            {"code": "unexpectedError", "message": {"Authorization": "Bearer private-canary"}}
         ),
         NewsAPIException({"code": "private-canary", "message": "failed"}),
     ],

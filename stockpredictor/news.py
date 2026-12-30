@@ -50,6 +50,18 @@ def _error_code_for_log(code: object) -> str:
     return "unrecognized"
 
 
+# A rejected or used-up key fails identically on every attempt: retrying only adds
+# backoff delay per ticker and spends more of an already exhausted quota.
+_KEY_ERROR_CODES = frozenset(
+    {"apiKeyDisabled", "apiKeyExhausted", "apiKeyInvalid", "apiKeyMissing"}
+)
+
+
+def _is_key_error(code: object) -> bool:
+    # ``code`` is provider-controlled and may be unhashable; test the type first.
+    return isinstance(code, str) and code in _KEY_ERROR_CODES
+
+
 _COMPANY_NAMES = {
     "AAPL": "Apple",
     "MSFT": "Microsoft",
@@ -105,9 +117,25 @@ def ticker_to_company_name(ticker: str) -> str:
     return _COMPANY_NAMES.get(ticker.upper(), ticker)
 
 
+# Required alongside a bare symbol when no company name is known, so the match is
+# at least about a traded security.
+_FINANCE_CONTEXT = "(stock OR shares OR earnings)"
+
+
 def build_query(ticker: str) -> str:
-    company = ticker_to_company_name(ticker.upper())
-    return f'"{company}" OR {ticker.upper()}'
+    """NewsAPI query for a ticker, built to avoid matching unrelated articles.
+
+    A bare symbol is a poor search term: ``NOW``, ``T``, ``V``, ``ALL`` and ``IT``
+    are ordinary words, so OR-ing the symbol into the query (as this used to) pulls
+    in arbitrary headlines whose sentiment then tilts the forecast. A known company
+    is therefore searched by its quoted name alone; an unknown symbol is searched
+    as an exact phrase that must appear with a finance term.
+    """
+    symbol = ticker.upper()
+    company = _COMPANY_NAMES.get(symbol)
+    if company:
+        return f'"{company}"'
+    return f'"{symbol}" AND {_FINANCE_CONTEXT}'
 
 
 def _news_window(end_date: str | None, lookback_days: int) -> tuple[str, str]:
@@ -128,6 +156,27 @@ def _normalize(art: dict) -> dict[str, object]:
         "source": (art.get("source") or {}).get("name"),
         "publishedAt": art.get("publishedAt"),
     }
+
+
+def _dedupe(articles: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Drop repeats of the same headline, keeping the first (most relevant) copy.
+
+    Wire stories are syndicated across outlets; counting each copy would inflate
+    both the article count and the agreement that sentiment confidence is built on.
+    Articles are matched on a case- and whitespace-insensitive title, falling back
+    to the URL when there is no title. Articles with neither are all kept.
+    """
+    seen: set[str] = set()
+    unique: list[dict[str, object]] = []
+    for article in articles:
+        key = " ".join(str(article.get("title") or "").casefold().split())
+        key = key or str(article.get("url") or "")
+        if key:
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(article)
+    return unique
 
 
 def _in_window(article: dict, start: datetime, end: datetime) -> bool:
@@ -204,6 +253,9 @@ def fetch_articles(
                         "%s: requested news window unavailable; using no news", log_ticker
                     )
                     return []
+                if _is_key_error(code):
+                    logger.error("%s: NewsAPI key rejected; using no news", log_ticker)
+                    return []
                 if attempt == cfg.max_retries - 1:
                     return []
                 continue
@@ -218,8 +270,13 @@ def fetch_articles(
                     log_ticker,
                     len(articles) - len(aligned),
                 )
-            logger.info("%s: fetched %d time-aligned articles", log_ticker, len(aligned))
-            return [_normalize(a) for a in aligned]
+            unique = _dedupe([_normalize(a) for a in aligned])
+            if len(unique) != len(aligned):
+                logger.info(
+                    "%s: dropped %d duplicate headline(s)", log_ticker, len(aligned) - len(unique)
+                )
+            logger.info("%s: fetched %d time-aligned articles", log_ticker, len(unique))
+            return unique
 
         except Exception as exc:  # noqa: BLE001 - networking is best-effort
             # NewsAPIException stores the response in .exception. Keep only an
@@ -236,6 +293,9 @@ def fetch_articles(
             msg = str(exc)
             if "parameterInvalid" in msg or "too far in the past" in msg:
                 logger.warning("%s: requested news window unavailable; using no news", log_ticker)
+                return []
+            if _is_key_error(code):
+                logger.error("%s: NewsAPI key rejected; using no news", log_ticker)
                 return []
             if attempt == cfg.max_retries - 1:
                 logger.error("%s: all news attempts failed; using no news", log_ticker)

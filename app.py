@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import os
+from typing import Literal
 from uuid import uuid4
 
 import pandas as pd
@@ -50,13 +51,23 @@ def _tab_label(ticker: str) -> str:
     return f"{ticker} · {name}" if name != ticker else ticker
 
 
-def _news_client():
+def _news_key() -> str | None:
+    """The NewsAPI key from the environment, else from ``.streamlit/secrets.toml``.
+
+    One lookup shared by the client factory and the "is news available?" check, so
+    a key that lives only in Streamlit secrets is not reported as missing.
+    """
     key = os.getenv("NEWSAPI_KEY")
     if not key:
         try:
             key = st.secrets.get("NEWSAPI_KEY")
         except Exception:  # noqa: BLE001 - no secrets file is fine
             key = None
+    return str(key) if key else None
+
+
+def _news_client():
+    key = _news_key()
     if not key:
         return None
     try:
@@ -182,15 +193,26 @@ def _render_result(
             f"{result.sentiment.mean:+.2f} (n={result.sentiment.n_articles})",
         )
         hw = result.backtest.get("holt_winters", {})
-        sn = result.backtest.get("seasonal_naive", {})
         if hw.get("mase") is not None and hw["mase"] == hw["mase"]:
             verdict = "comparison unavailable (incomplete folds)"
-            if forecast.comparable_mase(hw, sn):
-                verdict = "beats baseline" if hw["mase"] < sn["mase"] else "worse"
+            # The verdict is words, not a signed number, so Streamlit cannot infer
+            # good/bad from it: left alone, "worse than ..." shows in green.
+            verdict_color: Literal["normal", "inverse", "off"] = "off"
+            # Compare with whichever baseline scored best, not a hand-picked one:
+            # for prices, seasonal-naive is far easier to beat than plain naive.
+            rival = forecast.strongest_baseline(result.backtest)
+            if rival is not None:
+                rival_mase = result.backtest[rival]["mase"]
+                beats = hw["mase"] < rival_mase
+                outcome = "beats" if beats else "worse than"
+                verdict = f"{outcome} {rival.replace('_', '-')} ({rival_mase:.2f})"
+                verdict_color = "normal" if beats else "inverse"
             st.metric(
-                "Backtest MASE (vs seasonal-naive)",
+                "Backtest MASE (vs best baseline)",
                 f"{hw['mase']:.2f}",
                 verdict,
+                delta_color=verdict_color,
+                delta_arrow="off",
             )
 
     if result.warnings:
@@ -247,7 +269,7 @@ def main() -> None:
     st.title("📈 Stock Predictor with Sentiment")
     st.caption(config.DISCLAIMER)
 
-    has_key = bool(os.getenv("NEWSAPI_KEY"))
+    has_key = _news_key() is not None
     if not has_key:
         st.info(
             "No `NEWSAPI_KEY` set — running in **forecast-only** mode (no sentiment). "
@@ -265,7 +287,7 @@ def main() -> None:
         # window yields only a handful of rebalances and noisy CAGR/Sharpe).
         start = st.date_input("Start", value=today - dt.timedelta(days=365 * 10)).isoformat()
         end = st.date_input("End", value=today).isoformat()
-        page_size = st.slider("Headlines", 1, 20, config.PAGE_SIZE)
+        page_size = st.slider("Headlines", 1, 50, config.PAGE_SIZE)
         sentiment_enabled = st.checkbox("Apply sentiment tilt", value=True)
         st.divider()
         simulate = st.checkbox(

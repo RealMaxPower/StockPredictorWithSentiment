@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -22,8 +23,8 @@ logger = logging.getLogger("stockpredictor.data")
 # Default downloader is yfinance; injected in tests.
 Downloader = Callable[..., pd.DataFrame]
 
-# A single-month move beyond this is flagged as a suspected unadjusted action.
-_SUSPECT_MONTHLY_MOVE = 0.40
+# A single-day move beyond this is flagged as a suspected unadjusted action.
+_SUSPECT_DAILY_MOVE = 0.40
 
 
 def _default_downloader(*args, **kwargs) -> pd.DataFrame:
@@ -102,7 +103,12 @@ def validate_monthly(monthly: pd.Series) -> None:
 
 
 def to_monthly(
-    df: pd.DataFrame, ticker: str, agg: str = "last", *, end: str | None = None
+    df: pd.DataFrame,
+    ticker: str,
+    agg: str = "last",
+    *,
+    end: str | None = None,
+    today: str | date | pd.Timestamp | None = None,
 ) -> tuple[pd.Series, list[str]]:
     """
     Validated monthly series from a daily OHLCV frame, plus any data-quality
@@ -114,6 +120,12 @@ def to_monthly(
     holiday. Without ``end``, completeness is conservatively inferred from the
     day after the final supplied observation. Missing interior months are errors;
     dropping them would turn multi-month returns into single-month returns.
+
+    An ``end`` after ``today`` cannot promise data that does not exist yet, so the
+    boundary is clamped to ``today`` (the local calendar date unless injected, the
+    same "today" the dashboard and the price cache use): the month in progress is
+    excluded like any other partial month instead of being labelled complete with
+    whatever bar happens to be latest.
 
     ``agg`` controls month-end aggregation. The default ``"last"`` keeps the
     month-end close — the value a point-in-time forecast can actually be compared
@@ -135,8 +147,19 @@ def to_monthly(
         df = df.copy()
         df.index = df.index.tz_localize(None)
     boundary = pd.Timestamp(end) if end else df.index.max().normalize() + pd.Timedelta(days=1)
+    clamp_warning: str | None = None
+    if end:
+        now = (pd.Timestamp(today) if today is not None else pd.Timestamp.now()).normalize()
+        if boundary > now:
+            clamp_warning = (
+                f"end date {boundary.date()} is in the future; using prices before "
+                f"{now.date()} and only months that are already complete"
+            )
+            boundary = now
     df = df.loc[df.index < boundary]
     close, warns = validate_close(_extract_close(df, ticker))
+    if clamp_warning:
+        warns.insert(0, clamp_warning)
     if close.empty:
         raise ValueError("no finite positive prices before the exclusive end date")
     resampled = close.resample("ME")
@@ -157,10 +180,10 @@ def to_monthly(
 
     # Flag suspected unadjusted splits/dividends on the daily series.
     daily_ret = close.pct_change().abs()
-    suspect = daily_ret[daily_ret > _SUSPECT_MONTHLY_MOVE]
+    suspect = daily_ret[daily_ret > _SUSPECT_DAILY_MOVE]
     if len(suspect):
         warns.append(
-            f"{len(suspect)} day(s) move > {_SUSPECT_MONTHLY_MOVE:.0%} — "
+            f"{len(suspect)} day(s) move > {_SUSPECT_DAILY_MOVE:.0%} — "
             "possible unadjusted split/dividend"
         )
     log_ticker = scrub(ticker)

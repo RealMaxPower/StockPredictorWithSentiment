@@ -158,6 +158,7 @@ def make_signal_fn(
             fingerprint,
             cfg_in.seasonal_periods,
             cfg_in.min_months_seasonal,
+            cfg_in.seasonal,
             forecast._SIM_SEED,
             forecast._SIM_REPS,
             tuple(config.INTERVAL_ALPHAS),

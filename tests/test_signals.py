@@ -123,6 +123,9 @@ def test_signal_cache_reuses_forecasts_across_sizing_but_not_data_or_model_chang
     changed.iloc[-1] += 1
     fn(changed, cfg)
     assert len(calls) == 3
+    # A different model must never be served the seasonal fit's cached signal.
+    fn(monthly, replace(cfg, seasonal="off"))
+    assert len(calls) == 4
     monkeypatch.setattr(
         signals.forecast, "forecast_with_intervals", lambda *args, **kw: _forecast(115, 100, 120)
     )

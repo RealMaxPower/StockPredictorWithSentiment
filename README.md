@@ -48,16 +48,16 @@ The original script multiplied the whole forecast by `(1 + sentiment)` — a sin
 positive headline could inflate every forecast month by 50%, and nothing ever
 checked if the forecast was any good. v0.2 fixes the methodology and turns the
 script into a small, tested package whose guiding principle is **measuring honestly**:
-wide-but-calibrated intervals, baselines you have to beat, costs that are always on,
-and a "NO" that is reported as proudly as a "YES."
+wide intervals whose real coverage is measured, baselines you have to beat, costs that
+are always on, and a "NO" that is reported as proudly as a "YES."
 
 ## Features
 
 | Capability | What it does |
 | --- | --- |
-| **Bounded, decaying sentiment tilt** | The news effect is capped (±~5% in month 1) and decays over the horizon, shrunk by a confidence score (sample size + agreement). "No news" is distinct from "neutral"; `--no-sentiment` disables it entirely. |
-| **Prediction intervals** | 80%/95% bands via Monte-Carlo simulation instead of a single deterministic line. The fit is in **log space**, so trend/seasonality scale with price level and bands stay positive. |
-| **Baselines + walk-forward backtest** | Every run is scored against naive, seasonal-naive, and drift via rolling-origin cross-validation — MAE/RMSE/MAPE/**MASE**/directional accuracy **and empirical interval coverage**. |
+| **Bounded, decaying sentiment tilt** | The news effect is small by construction: at most ±2% in month 1 at the default scale (with a hard ±5% cap behind it), decaying over the horizon and shrunk by a confidence score (sample size + agreement). "No news" is distinct from "neutral"; `--no-sentiment` disables it entirely. |
+| **Prediction intervals** | 80%/95% bands via Monte-Carlo simulation instead of a single deterministic line. The fit is in **log space**, so trend/seasonality scale with price level and bands stay positive. The bands tend to run slightly narrow; the backtest reports how often they actually held. |
+| **Baselines + walk-forward backtest** | Every run is scored against naive, seasonal-naive, and drift via rolling-origin cross-validation (36 held-out points by default) — MAE/RMSE/MAPE/**MASE**/directional accuracy **and empirical interval coverage**. The verdict is against the **best** baseline, which for prices is usually plain naive. |
 | **Month-end forecasts** | The series is resampled to the month-end close (not the within-month average), so metrics reflect a target you could actually trade. |
 | **Adjusted close + data guards** | Splits/dividends no longer read as crashes; seasonal fits require ≥24 months (else a non-seasonal fallback). |
 | **Time-aligned news** | The news window is anchored to `--end` (not "now"), and the free-tier 30-day limit is surfaced with a loud warning. |
@@ -94,7 +94,9 @@ Neither entry point automatically loads `.env`. The dashboard also accepts
 
 `--end` is exclusive. Use `--end 2025-01-01` to include December 2024. Forecasting
 uses completed calendar months only: a mid-month end date excludes that partial
-month. Missing interior months stop the run rather than shortening elapsed time.
+month, and an end date in the future is treated as today, so the month in progress
+is never counted as complete. Missing interior months stop the run rather than
+shortening elapsed time.
 The price cache stores complete request snapshots and refreshes historical data
 after its TTL as well, because adjusted prices can change after corporate actions.
 
@@ -114,7 +116,10 @@ python3 stock_forecast_with_sentiment.py \
 After `pip install -e .` the console entry point `stock-forecast ...` works too.
 
 Useful flags: `--no-sentiment`, `--sentiment-model {vader,finbert}`, `--no-backtest`,
-`--compare-models`, `--no-cache`, `--db PATH`, `--log-level {DEBUG,INFO,WARNING,ERROR}`.
+`--compare-models`, `--seasonal {auto,off}`, `--no-cache`, `--db PATH`,
+`--log-level {DEBUG,INFO,WARNING,ERROR}`.
+`--seasonal off` fits level + trend only; the default `auto` is unchanged (see
+[Is the seasonal term earning its keep?](#is-the-seasonal-term-earning-its-keep)).
 `--sentiment-model finbert` needs the `finbert` extra and exits with the install
 command if it's missing; it never falls back to VADER.
 Paper-trading simulation (see [below](#simulated-betting--position-sizing-paper-trading)):
@@ -124,9 +129,10 @@ Paper-trading simulation (see [below](#simulated-betting--position-sizing-paper-
 
 Each run writes, per ticker, into `stock_plots/YYYY-MM-DD/`:
 `TICKER_forecasts.png`, `TICKER_forecast.html` (interactive), `TICKER_news.json`,
-and `TICKER_metrics.json` (forecast, intervals, backtest, sentiment). HTML embeds
-Plotly for offline viewing. JSON uses `null` for undefined metrics and records the
-configuration, input-data fingerprint, and implementation fingerprint.
+and `TICKER_metrics.json` (forecast, intervals, backtest, sentiment). The HTML charts
+open offline: they load one shared `plotly.min.js` written next to them, so keep that
+file with any chart you move or send. JSON uses `null` for undefined metrics and
+records the configuration, input-data fingerprint, and implementation fingerprint.
 
 ### Dashboard
 
@@ -136,9 +142,9 @@ streamlit run app.py     # needs the `app` extra (streamlit)
 
 ![Streamlit dashboard: interactive forecast, sentiment, and backtest table](docs/images/dashboard.png)
 
-Pick a ticker (or a preset watchlist), date range, and headline count; see the
-interactive chart with its uncertainty band, the sentiment, the backtest table,
-and the headlines that informed it. Tick **Paper-trading simulation** to add the
+Pick a ticker (or a preset watchlist), date range, and headline count (20 by default);
+see the interactive chart with its uncertainty band, the sentiment, the backtest table
+with a verdict against the best baseline, and the headlines that informed it. Tick **Paper-trading simulation** to add the
 equity-curve overlay and scorecard described below.
 
 ## Simulated betting & position sizing (paper trading)
@@ -232,13 +238,41 @@ deflated-Sharpe multiple-testing correction) is explicit future work.
 1. **Data** — daily *adjusted* close from yfinance, validated and resampled to the
    **month-end close** (`monthly_agg="last"`; `"mean"` is available for diagnostics
    but smooths the series and flatters the metrics).
-2. **Forecast** — Holt-Winters in log space (seasonal when ≥24 months) with simulated
-   80%/95% intervals that stay positive.
+2. **Forecast** — Holt-Winters in log space (seasonal when ≥24 months, unless
+   `--seasonal off`) with simulated 80%/95% intervals that stay positive.
 3. **Backtest** — rolling-origin folds score the model against naive/seasonal-naive/
-   drift and report the empirical coverage of the 80%/95% bands.
-4. **News** — NewsAPI articles in the window ending at `--end`, scored with VADER (or FinBERT).
+   drift, name the strongest of the three, and report the empirical coverage of the
+   80%/95% bands with the number of points behind it. Directional accuracy is measured
+   from the forecast origin; a flat forecast (naive) makes no directional call and gets
+   no score.
+4. **News** — NewsAPI articles in the window ending at `--end`, scored with VADER (or
+   FinBERT). A known company is searched by name, not by its bare symbol (`NOW`, `T` and
+   `V` are ordinary words), and syndicated copies of a headline count once.
 5. **Sentiment tilt** — a bounded, decaying, confidence-shrunk nudge — not a raw multiplier.
 6. **Output** — PNG + interactive HTML + JSON; optionally cached/recorded in SQLite.
+
+### Is the seasonal term earning its keep?
+
+A calendar-month pattern is a strong assumption for a stock price, and one ticker's
+backtest (36 held-out points) is too small to test it. `scripts/evaluate_forecasts.py`
+asks the question properly: for every month-end with enough history, on every price
+snapshot you give it, it compares the shipped model (`--seasonal auto`), the same model
+without the seasonal term (`--seasonal off`), a damped-trend candidate, and the three
+baselines against the naive forecast at 1, 3, and 12 months, and reports how often the
+one-step 80%/95% bands held.
+
+```bash
+# One TICKER.csv per symbol with Date and adjusted Close columns; nothing is downloaded.
+python -m scripts.evaluate_forecasts --prices-dir /path/to/snapshots --out evaluation.json
+```
+
+Scores are relative to naive on identical forecast origins: below 1.00 is better than
+carrying the last price forward, above 1.00 is worse. It is a measurement tool and
+changes no default. Read the result with the same caution as the trading study: origins
+within a series overlap, the tickers you still hold data for are survivors, and a model
+picked because it scored best on a sample is fitted to that sample. Switching the
+default would also change every simulation's `variant_id`, so the published results
+would need regenerating.
 
 ## Architecture
 
@@ -261,6 +295,9 @@ stockpredictor/
   store.py      optional SQLite price cache + run history + simulation log
   cli.py        argparse entry point
 app.py          Streamlit dashboard
+scripts/
+  regenerate_results.py   rebuild the published trading study from price snapshots
+  evaluate_forecasts.py   offline model-vs-naive comparison across many forecast origins
 stock_forecast_with_sentiment.py   backward-compatible shim
 ```
 
@@ -291,7 +328,14 @@ recent Friday (hardened against a missing/unwritable README and silent no-ops).
   older, the run warns and falls back; the sentiment tilt stays bounded and small.
 - **Short history**: tickers with <24 monthly points fall back to a non-seasonal fit;
   <6 points are skipped with a clear error.
-- **No NewsAPI key**: forecasts still run (sentiment is simply disabled).
+- **No NewsAPI key**: forecasts still run (sentiment is simply disabled). A key the
+  provider rejects (invalid, disabled, or out of quota) is reported once per ticker and
+  not retried.
+- **"WORSE than best baseline"**: common, and not a malfunction. Last month's price
+  (naive) and a constant-growth line (drift) are hard to beat on monthly prices; the
+  verdict names whichever of the three baselines scored best on the same folds.
+- **Naive has no directional accuracy**: a flat forecast predicts no direction, so it
+  is left unscored instead of being counted as wrong.
 - **"The metrics look modest"**: by design. Forecasting the month-end close (not the
   within-month *average*) removes a low-pass filter that used to inflate the scores —
   especially directional accuracy. The honest, harder-to-game numbers are the point.

@@ -96,6 +96,7 @@ def test_variant_id_is_deterministic_and_sensitive():
         {"initial_capital": 50000.0},
         {"min_months_seasonal": 36},
         {"seasonal_periods": 6},
+        {"seasonal": "off"},
         {"monthly_agg": "mean"},
         {"end": "2025-01-01"},
     ],

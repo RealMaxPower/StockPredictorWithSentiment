@@ -50,7 +50,8 @@ def _future_index(index: pd.Index, horizon: int) -> pd.DatetimeIndex:
 
 def _fit_holt_winters(monthly: pd.Series, cfg: config.AppConfig):
     """
-    Fit Holt-Winters, using seasonality only when there is enough history.
+    Fit Holt-Winters, using seasonality only when there is enough history and
+    ``cfg.seasonal`` allows it.
 
     Fitting is done in *log* space (``log(price)``) whenever every value is
     positive. Additive trend/seasonal on logs is multiplicative in price, so both
@@ -62,7 +63,8 @@ def _fit_holt_winters(monthly: pd.Series, cfg: config.AppConfig):
     """
     log_space = bool((monthly > 0).all())
     work = np.log(monthly) if log_space else monthly
-    seasonal = len(monthly) >= cfg.min_months_seasonal
+    # ``cfg.seasonal == "off"`` fits level + trend only, whatever the history length.
+    seasonal = cfg.seasonal == "auto" and len(monthly) >= cfg.min_months_seasonal
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = ExponentialSmoothing(
@@ -207,6 +209,32 @@ def comparable_mase(*summaries: dict[str, float]) -> bool:
     )
 
 
+# The reference forecasts a model has to beat. For prices the hard one is plain
+# ``naive`` (last value): a price from 12 months ago is a far weaker predictor, so
+# beating ``seasonal_naive`` alone says very little.
+BASELINES = ("naive", "seasonal_naive", "drift")
+
+
+def strongest_baseline(
+    summary: dict[str, dict[str, float]], model: str = "holt_winters"
+) -> str | None:
+    """The lowest-MASE baseline scored on the same complete folds as ``model``.
+
+    A verdict against a hand-picked baseline is only as honest as the pick, so the
+    comparison is always against whichever baseline did best. Returns ``None`` when
+    no baseline is comparable (missing, failed folds, or undefined MASE).
+    """
+    target = summary.get(model, {})
+    comparable = {
+        name: summary[name]["mase"]
+        for name in BASELINES
+        if name in summary and comparable_mase(target, summary[name])
+    }
+    if not comparable:
+        return None
+    return min(comparable, key=lambda name: comparable[name])
+
+
 def mae(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.mean(np.abs(y_true - y_pred)))
 
@@ -233,14 +261,29 @@ def mase(y_true: np.ndarray, y_pred: np.ndarray, train: np.ndarray, m: int = 1) 
 
 
 def directional_accuracy(y_true: np.ndarray, y_pred: np.ndarray, anchor: float) -> float:
-    """Fraction of steps where the predicted direction matches the actual one."""
-    prev = anchor
-    hits = 0
-    for t, p in zip(y_true, y_pred, strict=True):
-        if np.sign(p - prev) == np.sign(t - prev):
-            hits += 1
-        prev = t
-    return float(hits / len(y_true)) if len(y_true) else float("nan")
+    """Fraction of directional calls, measured from the forecast origin, that were right.
+
+    Both directions are taken relative to ``anchor``, the last price known when the
+    forecast was made: did the forecast say "above the origin" and did the price end
+    up above it? Comparing a multi-step forecast against *later realized* prices
+    instead would score it on information it never had.
+
+    A step where the forecast equals the anchor makes no directional call and is
+    left out; a forecast with no calls at all (the naive baseline) scores NaN
+    rather than a misleading 0. The old step-to-step definition counted every flat
+    step as a miss, so naive landed near 0.3 instead of the 0.5 of a coin flip,
+    which flattered any model that merely had a slope.
+    """
+    truth = np.asarray(y_true, dtype=float)
+    pred = np.asarray(y_pred, dtype=float)
+    if truth.shape != pred.shape:
+        raise ValueError("y_true and y_pred must have the same shape")
+    predicted_direction = np.sign(pred - anchor)
+    called = predicted_direction != 0
+    if not called.any():
+        return float("nan")
+    actual_direction = np.sign(truth - anchor)
+    return float(np.mean(predicted_direction[called] == actual_direction[called]))
 
 
 def interval_coverage(y_true: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> float:
@@ -288,6 +331,9 @@ def backtest(
     coverage: dict[str, dict[int, list[float]]] = {
         name: {80: [], 95: []} for name, fn in models.items() if isinstance(fn, _HoltWintersModel)
     }
+    # Held-out points behind each coverage figure: a rate over a dozen points moves
+    # in steps of ~8%, so the count has to travel with the number.
+    coverage_points: dict[str, int] = dict.fromkeys(coverage, 0)
     folds_run = 0
     for k in range(cfg.backtest_folds):
         test_end = n - k * h
@@ -327,11 +373,15 @@ def backtest(
             # An injected callable named "holt_winters" is never substituted with
             # the built-in model, nor assigned another model's interval coverage.
             if interval_result is not None:
+                scored = False
                 for cov, band in interval_result.intervals.items():
                     if cov not in coverage[name]:
                         continue
                     lo, hi = band[0].to_numpy(), band[1].to_numpy()
                     coverage[name][cov].append(interval_coverage(y_true, lo, hi))
+                    scored = True
+                if scored:
+                    coverage_points[name] += len(y_true)
 
     summary: dict[str, dict[str, float]] = {}
     for name, metrics in per_model.items():
@@ -346,4 +396,6 @@ def backtest(
         summary[name]["mase_folds"] = float(np.isfinite(metrics["mase"]).sum())
         for cov, values in coverage.get(name, {}).items():
             summary[name][f"coverage{cov}"] = float(np.mean(values)) if values else float("nan")
+        if name in coverage_points:
+            summary[name]["coverage_points"] = float(coverage_points[name])
     return summary

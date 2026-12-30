@@ -179,6 +179,19 @@ class Store:
         logger.info("%s: price cache hit (%d rows)", scrub(ticker), len(frame))
         return frame
 
+    def prune_price_snapshots(self, ttl_days: int = 1) -> int:
+        """Delete snapshots older than ``ttl_days``; returns how many were removed.
+
+        Every snapshot expires (see ``cached_prices``), so one past its TTL can
+        never be served again. Without pruning, each distinct (ticker, start, end)
+        request leaves a full JSON copy of its history behind forever. SQLite
+        reuses the freed pages, so the file stops growing rather than shrinking.
+        """
+        cutoff = (datetime.now() - timedelta(days=ttl_days)).isoformat(timespec="microseconds")
+        cur = self.conn.execute("DELETE FROM price_snapshots WHERE fetched_at < ?", (cutoff,))
+        self.conn.commit()
+        return int(cur.rowcount or 0)
+
     # --- run history ---------------------------------------------------------
     def save_run(self, result, run_date: str, cfg) -> int:
         from .pipeline import metrics_payload
@@ -346,6 +359,8 @@ def make_cached_downloader(store: Store, base_downloader, ttl_days: int = 1):
         )
         try:
             store.upsert_prices(ticker, df, start=start, end=end, auto_adjust=auto_adjust)
+            # Same TTL the reads above use, so nothing still servable is removed.
+            store.prune_price_snapshots(ttl_days)
         except Exception as exc:  # noqa: BLE001 - caching must never break a run
             logger.warning("%s: could not cache prices: %s", scrub(ticker), scrub(exc))
         return df
