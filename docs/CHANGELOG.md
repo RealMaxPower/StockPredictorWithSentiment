@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `--no-sentiment` no longer requests or scores news. It used to fetch headlines for
+  every ticker and then leave them out of the forecast, which spent NewsAPI quota for
+  nothing. Such a run now needs no key and no scorer, and writes an empty
+  `TICKER_news.json`. The dashboard's "Apply sentiment tilt" checkbox is unchanged: it
+  still shows the headlines.
 - The backtest verdict in the CLI and dashboard compares Holt-Winters with the **best**
   of the three baselines on the same folds, and names it. It used to compare against
   seasonal-naive only, the weakest baseline for prices, which made "beats" close to

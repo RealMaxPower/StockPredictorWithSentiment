@@ -139,6 +139,78 @@ def test_cli_finbert_without_extra_fails_before_any_ticker_work(tmp_path, monkey
     assert code == 2
 
 
+def _two_ticker_run(tmp_path, name, *extra):
+    return [
+        "--tickers",
+        "NVDA,AAPL",
+        "--start",
+        "2015-01-01",
+        "--end",
+        "2024-12-31",
+        "--outdir",
+        str(tmp_path / name),
+        "--db",
+        str(tmp_path / f"{name}.db"),
+        "--no-backtest",
+        *extra,
+    ]
+
+
+def _ticker_output(tmp_path, name, filename):
+    import json
+
+    (dated,) = (tmp_path / name).iterdir()
+    return json.loads((dated / filename).read_text())
+
+
+def test_no_sentiment_makes_no_news_request(
+    fake_downloader, fake_news_client, tmp_path, monkeypatch, caplog
+):
+    # A key is configured, so only the flag can be what keeps the news API untouched.
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("NEWSAPI_KEY", "configured-but-unused")
+    monkeypatch.setattr(data, "_default_downloader", fake_downloader)
+    monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
+    client = fake_news_client()
+    built = []
+
+    def make_client(logger):
+        built.append(logger)
+        return client
+
+    monkeypatch.setattr(cli, "_make_news_client", make_client)
+
+    # Control: without the flag the same setup does request news, once per ticker.
+    assert cli.main(_two_ticker_run(tmp_path, "with-news")) == 0
+    assert len(built) == 1 and len(client.calls) == 2
+    assert _ticker_output(tmp_path, "with-news", "NVDA_news.json")
+
+    caplog.clear()
+    assert cli.main(_two_ticker_run(tmp_path, "tilt-off", "--no-sentiment")) == 0
+    assert len(built) == 1 and len(client.calls) == 2  # nothing built, nothing requested
+    assert _ticker_output(tmp_path, "tilt-off", "NVDA_news.json") == []
+    metrics = _ticker_output(tmp_path, "tilt-off", "NVDA_metrics.json")
+    assert metrics["configuration"]["sentiment_enabled"] is False
+    assert metrics["sentiment"]["n_articles"] == 0
+    assert metrics["sentiment_model"] is None
+    assert metrics["adjusted"] == metrics["forecast"]
+    assert "news is not fetched" in caplog.text
+    # The missing-key warning is about a request this run was never going to make.
+    assert "NEWSAPI_KEY" not in caplog.text
+
+
+def test_no_sentiment_needs_neither_a_key_nor_a_scorer(
+    fake_downloader, tmp_path, monkeypatch, caplog
+):
+    # No key, and a scorer whose extra is missing: with the tilt off neither matters.
+    monkeypatch.delenv("NEWSAPI_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "transformers", None)
+    monkeypatch.setattr(data, "_default_downloader", fake_downloader)
+    args = _two_ticker_run(tmp_path, "tilt-off", "--no-sentiment", "--sentiment-model", "finbert")
+    assert cli.main(args) == 0
+    assert "NEWSAPI_KEY" not in caplog.text
+
+
 @pytest.mark.parametrize(
     "extra", [["--commission-bps", "-1"], ["--holdout", "0"], ["--rf-rate", "nan"]]
 )

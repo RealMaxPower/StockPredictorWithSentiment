@@ -25,7 +25,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--pagesize", type=int, default=config.PAGE_SIZE, help="News headlines to fetch per ticker"
     )
     p.add_argument(
-        "--no-sentiment", action="store_true", help="Disable the sentiment tilt (raw forecast only)"
+        "--no-sentiment",
+        action="store_true",
+        help="Disable the sentiment tilt and skip the news request (raw forecast only)",
     )
     p.add_argument(
         "--sentiment-model",
@@ -255,7 +257,13 @@ def main(argv: list | None = None) -> int:
 
     out_dir = _date_dir(cfg.outdir)
     logger.info("Saving outputs to %s", out_dir)
-    news_client = _make_news_client(logger)
+    news_client = None
+    if cfg.sentiment_enabled:
+        news_client = _make_news_client(logger)
+    else:
+        # Headlines exist only to feed the sentiment tilt. With the tilt off, fetching
+        # and scoring them would spend NewsAPI quota and load a scorer for nothing.
+        logger.info("Sentiment is off (--no-sentiment): news is not fetched or scored.")
 
     # Build the scorer once, before any per-ticker work: a missing FinBERT extra
     # fails fast with the install hint instead of once per ticker inside the loop,
