@@ -116,6 +116,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FinBERT news often had no effect on the forecast. Confidence falls to zero once the
+  article scores disagree by more than a set limit, and that limit was tuned to VADER.
+  FinBERT's scores spread wider, so one negative headline among nine positive ones was
+  usually enough to cancel the tilt. Each scorer now has its own limit: 0.8 for FinBERT,
+  still 0.5 for VADER, whose results are unchanged. Evenly split news still gets little
+  or no weight. Expect larger tilts from `--sentiment-model finbert` than before.
 - The dashboard uses a `NEWSAPI_KEY` stored in `.streamlit/secrets.toml`. It read the
   key from there but decided whether to fetch news from the environment alone, so
   news stayed off.

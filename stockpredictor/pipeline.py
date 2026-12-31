@@ -79,7 +79,10 @@ def run_ticker(
         scores = sentiment.score_articles(articles, scorer)
         for art, sc in zip(articles, scores, strict=True):
             art["sentiment"] = sc
-        sent = sentiment.aggregate_sentiment(scores)
+        sent = sentiment.aggregate_sentiment(
+            scores,
+            max_dispersion=getattr(scorer, "max_dispersion", sentiment.DEFAULT_MAX_DISPERSION),
+        )
     else:
         sent = sentiment.aggregate_sentiment([])
 

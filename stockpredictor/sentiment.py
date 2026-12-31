@@ -22,13 +22,21 @@ import pandas as pd
 
 from . import config
 
-# Sample size at which we trust the mean fully; dispersion at which we stop.
+# Sample size at which we trust the mean fully.
 _CONFIDENCE_FULL_N = 8
-_CONFIDENCE_MAX_DISPERSION = 0.5  # ~ std of VADER compound across mixed headlines
+# Dispersion (std of per-article scores) at which we stop trusting it. Scorers use
+# different parts of [-1, 1], so each declares its own ``max_dispersion``; this is
+# VADER's, and the default for a scorer that declares none.
+DEFAULT_MAX_DISPERSION = 0.5  # ~ std of VADER compound across mixed headlines
 
 
 class Scorer(Protocol):
-    """Anything that turns a piece of text into a signed sentiment in [-1, 1]."""
+    """
+    Anything that turns a piece of text into a signed sentiment in [-1, 1].
+
+    Optional attributes: ``name`` (recorded with the run) and ``max_dispersion`` (see
+    ``DEFAULT_MAX_DISPERSION``).
+    """
 
     def score(self, text: str) -> float:  # pragma: no cover - protocol
         ...
@@ -38,6 +46,7 @@ class VaderScorer:
     """Default zero-dependency scorer wrapping vaderSentiment's analyzer."""
 
     name = "vader"
+    max_dispersion = DEFAULT_MAX_DISPERSION
 
     def __init__(self, analyzer=None) -> None:
         if analyzer is None:
@@ -59,6 +68,10 @@ class FinBertScorer:
     """
 
     name = "finbert"
+    # FinBERT commits to scores near +/-1 where VADER hedges: on the same 1,500 public
+    # financial headlines its scores spread 1.58x as wide (std 0.52 vs 0.33). VADER's
+    # limit scaled by that ratio is 0.79 (95% bootstrap interval 0.75-0.83).
+    max_dispersion = 0.8
 
     def __init__(self, model_name: str = "ProsusAI/finbert") -> None:
         try:
@@ -128,19 +141,24 @@ class SentimentResult:
         return "neutral"
 
 
-def _confidence(n: int, dispersion: float) -> float:
+def _confidence(n: int, dispersion: float, max_dispersion: float) -> float:
     """Confidence grows with sample size and shrinks as articles disagree."""
     if n <= 0:
         return 0.0
     size_factor = min(1.0, n / _CONFIDENCE_FULL_N)
-    agreement = max(0.0, 1.0 - min(1.0, dispersion / _CONFIDENCE_MAX_DISPERSION))
+    agreement = max(0.0, 1.0 - min(1.0, dispersion / max_dispersion))
     return float(size_factor * agreement)
 
 
-def aggregate_sentiment(scores: Sequence[float]) -> SentimentResult:
+def aggregate_sentiment(
+    scores: Sequence[float], *, max_dispersion: float = DEFAULT_MAX_DISPERSION
+) -> SentimentResult:
     """
     Turn per-article scores into a structured result. An empty sequence is a
     distinct "no news" state (confidence 0), NOT a neutral 0.0 reading.
+
+    ``max_dispersion`` is the spread at which confidence reaches 0. Pass the limit of
+    the scorer that produced ``scores``.
     """
     arr = np.asarray([s for s in scores if s is not None], dtype=float)
     if arr.size == 0:
@@ -151,7 +169,7 @@ def aggregate_sentiment(scores: Sequence[float]) -> SentimentResult:
         mean=mean,
         n_articles=int(arr.size),
         dispersion=dispersion,
-        confidence=_confidence(int(arr.size), dispersion),
+        confidence=_confidence(int(arr.size), dispersion, max_dispersion),
     )
 
 

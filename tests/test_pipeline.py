@@ -81,6 +81,43 @@ def test_run_ticker_records_which_scorer_ran(cfg, fake_downloader, fake_news_cli
     assert injected.sentiment_model is None  # unknown, so not guessed from cfg
 
 
+def test_run_ticker_judges_agreement_by_the_scorers_own_limit(
+    cfg, fake_downloader, fake_news_client
+):
+    # Nine good headlines and one bad, scored at FinBERT-like extremes.
+    titles = [f"good {i}" for i in range(9)] + ["bad"]
+    articles = [
+        {"title": t, "url": t, "publishedAt": "2024-12-20T00:00:00Z", "source": {"name": "Reuters"}}
+        for t in titles
+    ]
+
+    class Extreme:
+        def score(self, text: str) -> float:
+            return -0.9 if "bad" in text else 0.9
+
+    class ExtremeWithLimit(Extreme):
+        max_dispersion = 0.8
+
+    def run(scorer):
+        return pipeline.run_ticker(
+            "NVDA",
+            cfg,
+            price_downloader=fake_downloader,
+            news_client=fake_news_client([{"articles": articles}]),
+            scorer=scorer,
+            run_backtest=False,
+        )
+
+    default, own_limit = run(Extreme()), run(ExtremeWithLimit())
+    assert default.sentiment.n_articles == own_limit.sentiment.n_articles == 10
+    # A scorer that declares no limit gets the default, which zeroes this out.
+    assert default.sentiment.confidence == 0.0
+    assert (default.adjusted.values == default.forecast.point.values).all()
+    # Its own limit lets the nine good headlines move the forecast up.
+    assert own_limit.sentiment.effective > 0.1
+    assert own_limit.adjusted.iloc[0] > own_limit.forecast.point.iloc[0]
+
+
 def test_short_series_metrics_are_strict_json(cfg):
     cfg = replace(cfg, start="2020-01-01", end="2020-07-01")
     frame = pd.DataFrame(

@@ -36,3 +36,21 @@ def scorer():
 )
 def test_finbert_scores_have_the_expected_sign(scorer, text, low, high):
     assert low <= scorer.score(text) <= high
+
+
+def test_one_bad_headline_does_not_cancel_nine_good_ones(scorer):
+    good = [
+        "Company beats earnings expectations, shares surge",
+        "Quarterly revenue rises 20% on strong demand",
+        "Company raises full-year profit guidance",
+        "Analysts upgrade the stock after record sales",
+        "Operating margin improves for a third straight quarter",
+        "Company wins major multi-year contract",
+        "Net income doubles from a year earlier",
+        "Shares climb as new product sells out",
+        "Company increases dividend after strong cash flow",
+    ]
+    bad = "Company files for bankruptcy amid fraud probe"
+    scores = [scorer.score(text) for text in [*good, bad]]
+    res = sentiment.aggregate_sentiment(scores, max_dispersion=scorer.max_dispersion)
+    assert res.effective > 0.05

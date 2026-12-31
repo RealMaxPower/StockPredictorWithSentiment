@@ -47,6 +47,34 @@ def test_aggregate_conflicting_articles_low_confidence():
     assert res.effective == res.mean * res.confidence
 
 
+def test_finbert_limit_keeps_mostly_agreeing_news():
+    # Typical FinBERT output: most articles near +0.9 and one near -0.9.
+    scores = [0.93, 0.9, 0.95, 0.88, 0.94, 0.91, 0.85, 0.92, 0.9, -0.93]
+    assert sentiment.aggregate_sentiment(scores).confidence == 0.0  # VADER's limit
+    res = sentiment.aggregate_sentiment(
+        scores, max_dispersion=sentiment.FinBertScorer.max_dispersion
+    )
+    assert res.confidence > 0.25
+    assert res.effective > 0.15
+
+
+def test_finbert_limit_still_rejects_evenly_split_news():
+    res = sentiment.aggregate_sentiment(
+        [0.9, -0.9] * 5, max_dispersion=sentiment.FinBertScorer.max_dispersion
+    )
+    assert res.confidence == 0.0
+
+
+def test_vader_limit_is_the_default():
+    scores = [0.6, 0.4, -0.1, 0.5, 0.0, 0.7, 0.3, 0.2]
+    explicit = sentiment.aggregate_sentiment(
+        scores, max_dispersion=sentiment.VaderScorer.max_dispersion
+    )
+    assert sentiment.aggregate_sentiment(scores) == explicit
+    # Pinned so a change to another scorer's limit can't move VADER's results.
+    assert explicit.confidence == pytest.approx(1 - np.std(scores) / 0.5)
+
+
 def test_score_articles_handles_missing_fields():
     arts = [{"title": "good news"}, {"description": None, "title": None}]
     scores = sentiment.score_articles(arts, FixedScorer())
