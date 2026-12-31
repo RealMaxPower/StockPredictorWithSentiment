@@ -122,6 +122,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   usually enough to cancel the tilt. Each scorer now has its own limit: 0.8 for FinBERT,
   still 0.5 for VADER, whose results are unchanged. Evenly split news still gets little
   or no weight. Expect larger tilts from `--sentiment-model finbert` than before.
+- US class shares written with a dot (`BRK.B`, `BF.B`) no longer fail with "No data
+  fetched". They are converted to Yahoo's spelling (`BRK-B`) everywhere, including
+  output file names, so a price snapshot for the offline scripts is `BRK-B.csv`.
+  Exchange suffixes such as `VOD.L` are unchanged.
+- `--compare-models` prints every model's backtest MASE, best first. The scores used to
+  appear only in `TICKER_metrics.json`.
+- `--sentiment-model finbert` says that it has no effect when there is no news to score,
+  for example without a `NEWSAPI_KEY`. The run used to continue without mentioning it.
+- The dashboard no longer shows "no news", neutral news, or simulation turnover with a
+  green up arrow.
 - The dashboard uses a `NEWSAPI_KEY` stored in `.streamlit/secrets.toml`. It read the
   key from there but decided whether to fetch news from the environment alone, so
   news stayed off.

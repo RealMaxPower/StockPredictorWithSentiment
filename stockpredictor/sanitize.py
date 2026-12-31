@@ -17,12 +17,17 @@ from __future__ import annotations
 import re
 
 # Real symbols use letters, digits, dots, hyphens, and (for indices/futures/forex)
-# "^" and "=": AAPL, BRK.B, RDS-A, RELIANCE.NS, ^GSPC, GC=F, EURUSD=X. The first
+# "^" and "=": AAPL, BRK.B, BRK-B, RELIANCE.NS, ^GSPC, GC=F, EURUSD=X. The first
 # character must be alphanumeric or "^", so a value can never start with "." or
 # "-" — in particular ".." and "/.." are rejected. Crucially the class excludes
 # the path separators "/" and "\", so a symbol can never escape its output dir
 # when interpolated into a file name.
 _TICKER_RE = re.compile(r"^[A-Z0-9^][A-Z0-9.\-^=]{0,14}$")
+
+# US class shares are usually written with a dot (BRK.B), but Yahoo, the price source,
+# only knows the hyphenated form. Limited to A and B: other one-letter suffixes are
+# exchanges, where the dot is right (VOD.L is London, SAP.F Frankfurt, 7203.T Tokyo).
+_US_CLASS_SHARE_RE = re.compile(r"([A-Z]{1,5})\.([AB])")
 
 # Markdown delimiters that could let untrusted text break out of a link label,
 # inject emphasis, or smuggle an image/link of its own. "$" is included because
@@ -54,12 +59,18 @@ def scrub(value: object) -> str:
 
 
 def sanitize_ticker(raw: str) -> str:
-    """Normalize and validate a ticker symbol; raise ``ValueError`` if invalid."""
+    """
+    Normalize and validate a ticker symbol; raise ``ValueError`` if invalid.
+
+    Class shares take Yahoo's spelling (``BRK.B`` becomes ``BRK-B``), so either form
+    finds prices and both share one cache entry and one run history.
+    """
     ticker = raw.strip().upper()
     # fullmatch, not match: "$" in the pattern would also accept a trailing newline.
     if not _TICKER_RE.fullmatch(ticker):
         raise ValueError(f"Invalid ticker symbol: {raw!r}")
-    return ticker
+    class_share = _US_CLASS_SHARE_RE.fullmatch(ticker)
+    return "-".join(class_share.groups()) if class_share else ticker
 
 
 def escape_markdown(text: str | None) -> str:

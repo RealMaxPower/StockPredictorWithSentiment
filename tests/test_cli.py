@@ -316,6 +316,68 @@ def test_summary_reports_a_win_only_over_every_baseline():
     assert line == "beats best baseline (drift, MASE 0.620)"
 
 
+def test_model_comparison_ranks_every_model_and_sets_incomplete_ones_apart():
+    backtest = {
+        "holt_winters": _complete(0.70),
+        "naive": _complete(0.65),
+        "seasonal_naive": _complete(1.40),
+        "drift": _complete(0.68),
+        "sarimax": _complete(0.66),
+        # Lowest score, but only on the folds it survived: must not come first.
+        "gbm": {"mase": 0.10, "folds": 9.0, "attempted_folds": 12.0, "mase_folds": 9.0},
+    }
+    assert cli._model_comparison(backtest) == (
+        "naive 0.650, sarimax 0.660, drift 0.680, holt-winters 0.700, "
+        "seasonal-naive 1.400, gbm not ranked (9 of 12 folds scored)"
+    )
+
+
+def test_model_comparison_is_silent_for_the_default_models():
+    backtest = {name: _complete(0.7) for name in ("holt_winters", "naive", "drift")}
+    assert cli._model_comparison(backtest) is None
+    assert cli._model_comparison({}) is None  # --no-backtest
+
+
+def test_compare_models_prints_the_extra_scores(fake_downloader, tmp_path, monkeypatch, caplog):
+    from stockpredictor import forecast, models
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.delenv("NEWSAPI_KEY", raising=False)
+    monkeypatch.setattr(data, "_default_downloader", fake_downloader)
+    # A cheap stand-in for SARIMAX/GBM, whose fits are too slow for this check.
+    monkeypatch.setattr(
+        models,
+        "extended_models",
+        lambda cfg: {**forecast.default_models(cfg), "extra_model": forecast.naive_forecast},
+    )
+    args = ["--tickers", "NVDA", "--start", "2015-01-01", "--end", "2024-12-31"]
+    args += ["--outdir", str(tmp_path), "--no-cache"]
+    assert cli.main(args) == 0
+    assert "backtest MASE by model" not in caplog.text
+    assert cli.main([*args, "--compare-models"]) == 0
+    line = next(m for m in caplog.messages if "backtest MASE by model" in m)
+    assert "extra-model" in line and "holt-winters" in line
+
+
+@pytest.mark.parametrize(
+    ("flags", "warned"),
+    [
+        (["--sentiment-model", "finbert"], True),
+        ([], False),  # VADER is the default, not something the user asked for
+        (["--sentiment-model", "finbert", "--no-sentiment"], False),  # says so already
+    ],
+)
+def test_requested_scorer_without_news_is_reported_as_unused(
+    fake_downloader, tmp_path, monkeypatch, caplog, flags, warned
+):
+    monkeypatch.delenv("NEWSAPI_KEY", raising=False)
+    monkeypatch.setattr(data, "_default_downloader", fake_downloader)
+    args = ["--tickers", "NVDA", "--start", "2015-01-01", "--end", "2024-12-31"]
+    args += ["--outdir", str(tmp_path), "--no-cache", "--no-backtest", *flags]
+    assert cli.main(args) == 0
+    assert ("--sentiment-model finbert has no effect" in caplog.text) is warned
+
+
 def test_no_pause_between_tickers_when_nothing_was_downloaded(
     fake_downloader, tmp_path, monkeypatch
 ):
