@@ -118,6 +118,8 @@ After `pip install -e .` the console entry point `stock-forecast ...` works too.
 Useful flags: `--no-sentiment`, `--sentiment-model {vader,finbert}`, `--no-backtest`,
 `--compare-models`, `--seasonal {auto,off}`, `--no-cache`, `--db PATH`,
 `--log-level {DEBUG,INFO,WARNING,ERROR}`.
+`--no-sentiment` turns the tilt off and makes no news request, so it uses no NewsAPI
+quota and needs no key; `TICKER_news.json` is then an empty list.
 `--seasonal off` fits level + trend only; the default `auto` is unchanged (see
 [Is the seasonal term earning its keep?](#is-the-seasonal-term-earning-its-keep)).
 `--sentiment-model finbert` needs the `finbert` extra and exits with the install
