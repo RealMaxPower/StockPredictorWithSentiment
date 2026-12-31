@@ -9,6 +9,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 import app  # noqa: E402
 from stockpredictor import config, pipeline  # noqa: E402
+from stockpredictor.sentiment import aggregate_sentiment  # noqa: E402
 from stockpredictor.store import Store  # noqa: E402
 
 
@@ -123,6 +124,45 @@ def test_backtest_verdict_is_neutral_when_folds_are_incomplete(dashboard):
     metric = next(m for m in at.metric if m.label == "Backtest MASE (vs best baseline)")
     assert metric.delta == "comparison unavailable (incomplete folds)"
     assert MetricProto.MetricColor.Name(metric.proto.color) == "GRAY"
+
+
+@pytest.mark.parametrize(
+    ("scores", "label", "color", "direction"),
+    [
+        ([], "no news", "GRAY", "NONE"),  # "+0.00" used to earn a green up arrow
+        ([0.02, 0.03], "neutral", "GRAY", "NONE"),
+        ([0.6, 0.5], "positive", "GREEN", "UP"),
+        ([-0.6, -0.5], "negative", "RED", "DOWN"),
+    ],
+)
+def test_news_metric_only_signals_a_direction_the_news_has(
+    dashboard, scores, label, color, direction
+):
+    from streamlit.proto.Metric_pb2 import Metric as MetricProto
+
+    at, _, fetch = dashboard
+    result, _ = fetch.return_value
+    result.sentiment = aggregate_sentiment(scores)
+    at.run().button[0].click().run()
+    assert not at.exception
+    metric = next(m for m in at.metric if m.label == "News sentiment")
+    assert metric.value == label
+    assert metric.delta.endswith(f"(n={len(scores)})")
+    assert MetricProto.MetricColor.Name(metric.proto.color) == color
+    assert MetricProto.MetricDirection.Name(metric.proto.direction) == direction
+
+
+def test_turnover_is_shown_without_a_good_or_bad_signal(dashboard):
+    from streamlit.proto.Metric_pb2 import Metric as MetricProto
+
+    at, _, _ = dashboard
+    at.run().button[0].click().run()
+    at.checkbox[1].check().run()
+    assert not at.exception
+    metric = next(m for m in at.metric if m.label == "Max drawdown")
+    assert metric.delta.startswith("turnover ")
+    assert MetricProto.MetricColor.Name(metric.proto.color) == "GRAY"
+    assert MetricProto.MetricDirection.Name(metric.proto.direction) == "NONE"
 
 
 def test_dashboard_simulation_cache_and_distinct_history(dashboard, monkeypatch):

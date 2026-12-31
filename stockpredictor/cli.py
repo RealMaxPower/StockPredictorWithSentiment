@@ -132,6 +132,25 @@ def _make_news_client(logger) -> object | None:
         return None
 
 
+def _model_comparison(backtest: dict[str, dict[str, float]]) -> str | None:
+    """Every backtested model's MASE, best first; ``None`` unless extra models ran."""
+    if not set(backtest) - {"holt_winters", *forecast.BASELINES}:
+        return None
+    ranked: list[tuple[float, str]] = []
+    unranked: list[str] = []
+    for name, metrics in backtest.items():
+        label = name.replace("_", "-")
+        if forecast.comparable_mase(metrics):
+            ranked.append((metrics["mase"], label))
+        else:
+            # A model that failed on some folds was scored on an easier or harder
+            # subset, so its average can't be ranked against the others.
+            scored = int(metrics.get("mase_folds", 0))
+            attempted = int(metrics.get("attempted_folds", 0))
+            unranked.append(f"{label} not ranked ({scored} of {attempted} folds scored)")
+    return ", ".join([f"{label} {score:.3f}" for score, label in sorted(ranked)] + unranked)
+
+
 def _summarize(result: pipeline.TickerResult, logger) -> None:
     change = (result.forecast.point.iloc[-1] / result.monthly.iloc[-1] - 1) * 100
     hw = result.backtest.get("holt_winters", {})
@@ -157,6 +176,14 @@ def _summarize(result: pipeline.TickerResult, logger) -> None:
         hw_mase,
         verdict,
     )
+
+    comparison = _model_comparison(result.backtest)
+    if comparison is not None:
+        logger.info(
+            "%s: backtest MASE by model, best first (lower is better) — %s",
+            result.ticker,
+            comparison,
+        )
 
     # Out-of-sample interval coverage: does the 80/95% band actually cover that often?
     cov80, cov95 = hw.get("coverage80", float("nan")), hw.get("coverage95", float("nan"))
@@ -260,6 +287,13 @@ def main(argv: list | None = None) -> int:
     news_client = None
     if cfg.sentiment_enabled:
         news_client = _make_news_client(logger)
+        if news_client is None and cfg.sentiment_model != "vader":
+            # The scorer is only loaded when there is news, so say that an explicitly
+            # requested one was never used.
+            logger.warning(
+                "--sentiment-model %s has no effect on this run: there is no news to score.",
+                cfg.sentiment_model,
+            )
     else:
         # Headlines exist only to feed the sentiment tilt. With the tilt off, fetching
         # and scoring them would spend NewsAPI quota and load a scorer for nothing.

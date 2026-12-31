@@ -14,8 +14,12 @@ class TestSanitizeTicker:
         [
             ("aapl", "AAPL"),
             (" msft ", "MSFT"),
-            ("brk.b", "BRK.B"),  # dotted class shares are valid
+            ("brk.b", "BRK-B"),  # dotted US class share -> Yahoo's spelling
+            ("BF.A", "BF-A"),
             ("rds-a", "RDS-A"),  # hyphenated shares are valid
+            ("vod.l", "VOD.L"),  # one-letter exchange suffixes keep the dot
+            ("sap.f", "SAP.F"),
+            ("7203.t", "7203.T"),
             ("reliance.ns", "RELIANCE.NS"),  # international suffix
             ("^gspc", "^GSPC"),  # index symbol
             ("gc=f", "GC=F"),  # futures symbol
@@ -24,6 +28,20 @@ class TestSanitizeTicker:
     )
     def test_normalizes_valid_symbols(self, raw, expected):
         assert sanitize_ticker(raw) == expected
+
+    def test_both_class_share_spellings_are_one_ticker(self, cfg, fake_downloader):
+        requested = []
+
+        def download(ticker, **kwargs):
+            requested.append(ticker)
+            return fake_downloader(ticker, **kwargs)
+
+        names = {
+            pipeline.run_ticker(raw, cfg, price_downloader=download, run_backtest=False).ticker
+            for raw in ("BRK.B", "BRK-B")
+        }
+        assert names == {"BRK-B"}
+        assert requested == ["BRK-B", "BRK-B"]
 
     @pytest.mark.parametrize(
         "raw",

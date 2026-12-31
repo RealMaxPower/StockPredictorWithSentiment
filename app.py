@@ -147,8 +147,13 @@ def _render_simulation(ticker: str, result, cfg, sizing: str) -> None:
         "YES" if card.beat_risk_free else "NO",
         f"{card.excess_cagr_vs_rf * 100:+.1f}% CAGR",
     )
+    # Turnover is context for the drawdown, not a gain: no color, no arrow.
     c3.metric(
-        "Max drawdown", f"{card.max_drawdown * 100:.1f}%", f"turnover {card.turnover_annual:.1f}x"
+        "Max drawdown",
+        f"{card.max_drawdown * 100:.1f}%",
+        f"turnover {card.turnover_annual:.1f}x",
+        delta_color="off",
+        delta_arrow="off",
     )
     st.code(
         evaluation.format_scorecard(
@@ -187,10 +192,16 @@ def _render_result(
     with col_meta:
         change = (result.forecast.point.iloc[-1] / result.monthly.iloc[-1] - 1) * 100
         st.metric(f"{cfg.horizon}-month projected change", f"{change:+.1f}%")
+        mood = result.sentiment.label()
+        # Streamlit shows any delta without a minus sign as a green up arrow, which
+        # made "no news" (+0.00) look like good news.
+        directional = mood in ("positive", "negative")
         st.metric(
             "News sentiment",
-            result.sentiment.label(),
+            mood,
             f"{result.sentiment.mean:+.2f} (n={result.sentiment.n_articles})",
+            delta_color="normal" if directional else "off",
+            delta_arrow="auto" if directional else "off",
         )
         hw = result.backtest.get("holt_winters", {})
         if hw.get("mase") is not None and hw["mase"] == hw["mase"]:
