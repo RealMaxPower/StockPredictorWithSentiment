@@ -36,6 +36,10 @@ PRESETS = {
     "Meme stocks": "GME,AMC,BB,PLTR,RBLX",
 }
 
+# ``st.date_input`` otherwise only allows ten years either side of its default, which
+# ruled out most of the history Yahoo has (its oldest series start in the 1920s).
+EARLIEST_DATE = dt.date(1900, 1, 1)
+
 # Tab labels show "TICKER · Company" when the company name is known.
 _TAB_CSS = """
 <style>
@@ -175,6 +179,11 @@ def _render_result(
     ticker: str, result, cfg, *, simulate: bool = False, sizing: str = "vol"
 ) -> None:
     """Render one ticker's chart, metrics, backtest, and headlines."""
+    # Above the chart, not among the data notes below it: it decides how much weight
+    # everything else on the page deserves.
+    short_history = forecast.short_history_warning(len(result.monthly))
+    if short_history is not None:
+        st.warning(f"⚠ {ticker}: {short_history}")
     col_chart, col_meta = st.columns([3, 1])
     with col_chart:
         try:
@@ -204,8 +213,13 @@ def _render_result(
             delta_arrow="auto" if directional else "off",
         )
         hw = result.backtest.get("holt_winters", {})
-        if hw.get("mase") is not None and hw["mase"] == hw["mase"]:
-            verdict = "comparison unavailable (incomplete folds)"
+        if result.backtest:
+            mase = hw.get("mase", float("nan"))
+            needed = forecast.months_needed_for_verdict(cfg)
+            if len(result.monthly) < needed:
+                verdict = f"needs {needed} months of prices, has {len(result.monthly)}"
+            else:
+                verdict = "comparison unavailable (incomplete folds)"
             # The verdict is words, not a signed number, so Streamlit cannot infer
             # good/bad from it: left alone, "worse than ..." shows in green.
             verdict_color: Literal["normal", "inverse", "off"] = "off"
@@ -214,20 +228,21 @@ def _render_result(
             rival = forecast.strongest_baseline(result.backtest)
             if rival is not None:
                 rival_mase = result.backtest[rival]["mase"]
-                beats = hw["mase"] < rival_mase
+                beats = mase < rival_mase
                 outcome = "beats" if beats else "worse than"
                 verdict = f"{outcome} {rival.replace('_', '-')} ({rival_mase:.2f})"
                 verdict_color = "normal" if beats else "inverse"
             st.metric(
                 "Backtest MASE (vs best baseline)",
-                f"{hw['mase']:.2f}",
+                f"{mase:.2f}" if mase == mase else "n/a",
                 verdict,
                 delta_color=verdict_color,
                 delta_arrow="off",
             )
 
-    if result.warnings:
-        st.warning("Data-quality notes: " + "; ".join(result.warnings))
+    notes = [note for note in result.warnings if note != short_history]
+    if notes:
+        st.warning("Data-quality notes: " + "; ".join(notes))
 
     if result.backtest:
         st.subheader("Backtest (lower MASE is better)")
@@ -296,8 +311,10 @@ def main() -> None:
         # Default to ~10 years: long enough for the seasonal model AND for the
         # paper-trading simulation's annualized metrics to be meaningful (a short
         # window yields only a handful of rebalances and noisy CAGR/Sharpe).
-        start = st.date_input("Start", value=today - dt.timedelta(days=365 * 10)).isoformat()
-        end = st.date_input("End", value=today).isoformat()
+        start = st.date_input(
+            "Start", value=today - dt.timedelta(days=365 * 10), min_value=EARLIEST_DATE
+        ).isoformat()
+        end = st.date_input("End", value=today, min_value=EARLIEST_DATE).isoformat()
         page_size = st.slider("Headlines", 1, 50, config.PAGE_SIZE)
         sentiment_enabled = st.checkbox("Apply sentiment tilt", value=True)
         st.divider()
@@ -358,6 +375,13 @@ def main() -> None:
 
     st.subheader("Comparison")
     st.dataframe(_comparison_table(results), width="stretch")
+    short = [
+        f"{tk} ({len(res.monthly)} months)"
+        for tk, (res, _) in results.items()
+        if forecast.short_history_warning(len(res.monthly)) is not None
+    ]
+    if short:
+        st.warning("⚠ Too little price history for a reliable forecast: " + ", ".join(short))
     labels = [_tab_label(tk) for tk in results]
     for tab, tk in zip(st.tabs(labels), results, strict=True):
         with tab:

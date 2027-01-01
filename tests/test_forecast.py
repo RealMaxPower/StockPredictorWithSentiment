@@ -313,3 +313,11 @@ def test_backtest_rejects_predictions_for_the_wrong_months(monthly, cfg):
     assert summary["misaligned"]["failed_folds"] == cfg.backtest_folds
     assert np.isnan(summary["misaligned"]["mae"])
     assert summary["aligned"]["folds"] == cfg.backtest_folds
+
+
+def test_months_needed_for_verdict_is_exactly_where_verdicts_start(cfg):
+    needed = fc.months_needed_for_verdict(cfg)
+    prices = 100 * np.exp(np.cumsum(np.random.default_rng(0).normal(0.01, 0.05, needed)))
+    monthly = pd.Series(prices, index=pd.date_range("2018-01-31", periods=needed, freq="ME"))
+    assert fc.strongest_baseline(fc.backtest(monthly, cfg)) is not None
+    assert fc.strongest_baseline(fc.backtest(monthly.iloc[1:], cfg)) is None

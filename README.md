@@ -66,6 +66,11 @@ are always on, and a "NO" that is reported as proudly as a "YES."
 
 ## Install
 
+You need **Python 3.10 or newer**; check with `python3 --version`. The `python3` that
+ships with macOS is 3.9, and its old `pip` reports the mismatch as `"setup.py" ... not
+found`. Install a newer one from [python.org](https://www.python.org/downloads/) or with
+`brew install python`.
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,viz,ml,app]"   # core + dev tools + plotly + scikit-learn + streamlit
@@ -379,7 +384,12 @@ recent Friday (hardened against a missing/unwritable README and silent no-ops).
 - **News window too old**: NewsAPI's free tier only serves ~30 days. If `--end` is
   older, the run warns and falls back; the sentiment tilt stays bounded and small.
 - **Short history**: tickers with <24 monthly points fall back to a non-seasonal fit;
-  <6 points are skipped with a clear error.
+  <6 points are skipped with a clear error. Anything under 36 months carries a warning,
+  because the bands are overconfident there: on 36 large US stocks the 95% band held the
+  real price a year later only about half the time with 6–12 months of history, against
+  about 90% with 48 or more.
+- **"No verdict: needs 49 months of prices"**: the comparison with the baselines uses 12
+  backtest folds of 3 months, plus more than a year of prices before the first one.
 - **No NewsAPI key**: forecasts still run (sentiment is simply disabled). A key the
   provider rejects (invalid, disabled, or out of quota) is reported once per ticker and
   not retried.

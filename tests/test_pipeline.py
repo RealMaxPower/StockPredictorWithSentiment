@@ -118,6 +118,41 @@ def test_run_ticker_judges_agreement_by_the_scorers_own_limit(
     assert own_limit.adjusted.iloc[0] > own_limit.forecast.point.iloc[0]
 
 
+def _downloader_with_months(months):
+    start = pd.Timestamp("2020-01-01")
+    days = pd.bdate_range(start, start + pd.DateOffset(months=months))
+    prices = 100 * np.exp(np.cumsum(np.random.default_rng(1).normal(0, 0.01, len(days))))
+    frame = pd.DataFrame({"Close": prices}, index=days)
+    return lambda *args, **kwargs: frame
+
+
+@pytest.mark.parametrize(
+    ("months", "phrase"),
+    [
+        (6, "about half the time"),
+        (18, "about 70% of the time"),
+        (35, "about 80% of the time"),
+        (36, None),
+    ],
+)
+def test_short_history_forecast_carries_a_warning(cfg, caplog, months, phrase):
+    end = (pd.Timestamp("2020-01-01") + pd.DateOffset(months=months)).date().isoformat()
+    cfg = replace(cfg, start="2020-01-01", end=end)
+    res = pipeline.run_ticker(
+        "NEWCO", cfg, price_downloader=_downloader_with_months(months), run_backtest=False
+    )
+    assert len(res.monthly) == months
+    found = [w for w in res.warnings if "forecast is unreliable" in w]
+    if phrase is None:
+        assert found == []
+        assert "unreliable" not in caplog.text
+        return
+    assert len(found) == 1
+    assert found[0].startswith(f"only {months} months of prices") and phrase in found[0]
+    assert found[0] in caplog.text  # the CLI shows log output, not ``warnings``
+    assert found[0] in pipeline.metrics_payload(res)["data_quality_warnings"]
+
+
 def test_short_series_metrics_are_strict_json(cfg):
     cfg = replace(cfg, start="2020-01-01", end="2020-07-01")
     frame = pd.DataFrame(

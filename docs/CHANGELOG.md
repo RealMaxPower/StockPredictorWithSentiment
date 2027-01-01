@@ -116,6 +116,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Forecasts from less than 36 months of prices carry a warning in the CLI, the dashboard
+  and `TICKER_metrics.json`. Newly listed stocks used to get a forecast with no caution,
+  although their 95% band is badly overconfident: measured on 36 large US stocks, it
+  held the real price a year later about half the time with 6-12 months of history and
+  about 80% of the time with 24-30. The forecasts themselves are unchanged.
+- When there is too little history to compare the model with the baselines, the CLI and
+  dashboard say how many months are needed (49 by default) and how many there are,
+  instead of "incomplete fold coverage" or nothing at all.
+- The dashboard accepts start and end dates back to 1900. It refused anything more than
+  ten years before the default date and then ran with the previous date.
+- The README states the Python version it needs, and explains the misleading `setup.py`
+  error from the Python 3.9 that ships with macOS.
 - FinBERT news often had no effect on the forecast. Confidence falls to zero once the
   article scores disagree by more than a set limit, and that limit was tuned to VADER.
   FinBERT's scores spread wider, so one negative headline among nine positive ones was

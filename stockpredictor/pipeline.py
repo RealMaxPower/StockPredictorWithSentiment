@@ -61,6 +61,10 @@ def run_ticker(
     monthly, warns = data.to_monthly(df, ticker, agg=cfg.monthly_agg, end=cfg.end or None)
 
     fcast = forecast.forecast_with_intervals(monthly, cfg)
+    short_history = forecast.short_history_warning(len(monthly))
+    if short_history is not None:
+        warns.append(short_history)
+        logger.warning("%s: %s", ticker, short_history)
     bt = {}
     if run_backtest:
         bt_models = None
