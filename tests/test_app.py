@@ -1,5 +1,7 @@
 """Offline dashboard interaction tests; optional with the app extra."""
 
+import dataclasses
+import datetime as dt
 from unittest.mock import Mock
 
 import pytest
@@ -8,7 +10,7 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 import app  # noqa: E402
-from stockpredictor import config, pipeline  # noqa: E402
+from stockpredictor import config, forecast, pipeline  # noqa: E402
 from stockpredictor.sentiment import aggregate_sentiment  # noqa: E402
 from stockpredictor.store import Store  # noqa: E402
 
@@ -150,6 +152,51 @@ def test_news_metric_only_signals_a_direction_the_news_has(
     assert metric.delta.endswith(f"(n={len(scores)})")
     assert MetricProto.MetricColor.Name(metric.proto.color) == color
     assert MetricProto.MetricDirection.Name(metric.proto.direction) == direction
+
+
+def _shorten(result, months):
+    return dataclasses.replace(
+        result, monthly=result.monthly.iloc[-months:], backtest={"holt_winters": {}, "naive": {}}
+    )
+
+
+def test_short_history_is_flagged_above_the_forecast(dashboard):
+    at, cfg, fetch = dashboard
+    result, _ = fetch.return_value
+    note = forecast.short_history_warning(6)
+    short = dataclasses.replace(_shorten(result, 6), warnings=[note, "another note"])
+    fetch.return_value = (short, cfg)
+    at.run().button[0].click().run()
+    assert not at.exception
+    shown = [w.value for w in at.warning]
+    assert shown[0] == f"AAPL: {note}"  # Streamlit turns the leading ⚠ into an icon
+    assert sum(note in w for w in shown) == 1  # not repeated among the data notes
+    assert "Data-quality notes: another note" in shown
+    metric = next(m for m in at.metric if m.label == "Backtest MASE (vs best baseline)")
+    assert (metric.value, metric.delta) == ("n/a", "needs 49 months of prices, has 6")
+
+
+def test_comparison_names_the_tickers_with_too_little_history(dashboard):
+    at, cfg, fetch = dashboard
+    result, _ = fetch.return_value
+    answers = {"AAPL": (result, cfg), "NEWCO": (_shorten(result, 7), cfg)}
+    fetch.side_effect = lambda ticker, *args: answers[ticker]
+    at.run().text_input[0].set_value("AAPL,NEWCO").run()
+    at.button[0].click().run()
+    assert not at.exception
+    (summary,) = [w.value for w in at.warning if "Too little price history" in w.value]
+    assert "NEWCO (7 months)" in summary and "AAPL" not in summary
+
+
+def test_old_dates_can_be_picked(dashboard):
+    at, _, fetch = dashboard
+    at.run()
+    assert [str(box.min) for box in at.date_input] == ["1900-01-01"] * 2
+    at.date_input[0].set_value(dt.date(1970, 1, 1))
+    at.date_input[1].set_value(dt.date(1980, 1, 1)).run()
+    at.button[0].click().run()
+    assert not at.exception
+    assert fetch.call_args.args[1:3] == ("1970-01-01", "1980-01-01")
 
 
 def test_turnover_is_shown_without_a_good_or_bad_signal(dashboard):

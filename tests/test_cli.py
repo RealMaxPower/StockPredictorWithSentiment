@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from stockpredictor import cli, data
+from stockpredictor import cli, config, data
 
 
 def test_news_client_initialization_failure_keeps_key_out_of_logs(monkeypatch, caplog):
@@ -268,7 +268,7 @@ def test_requested_simulation_failure_fails_cli(fake_downloader, tmp_path, monke
     assert "insufficient simulation history" in caplog.text
 
 
-def _summary_line(backtest):
+def _summary_line(backtest, months=60):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
@@ -276,13 +276,13 @@ def _summary_line(backtest):
 
     result = SimpleNamespace(
         ticker="TEST",
-        monthly=pd.Series([100.0]),
+        monthly=pd.Series([100.0] * months),
         forecast=SimpleNamespace(point=pd.Series([101.0]), intervals={}),
         sentiment=SimpleNamespace(label=lambda: "no news", effective=0.0, n_articles=0),
         backtest=backtest,
     )
     logger = Mock()
-    cli._summarize(result, logger)
+    cli._summarize(result, config.AppConfig(), logger)
     return logger.info.call_args_list[0].args[-1]
 
 
@@ -314,6 +314,14 @@ def test_summary_reports_a_win_only_over_every_baseline():
         }
     )
     assert line == "beats best baseline (drift, MASE 0.620)"
+
+
+def test_summary_says_how_much_history_a_verdict_needs():
+    partial = {"mase": 0.6, "folds": 6.0, "attempted_folds": 6.0, "mase_folds": 3.0}
+    backtest = {"holt_winters": partial, "naive": partial}
+    assert _summary_line(backtest, months=48) == "no verdict: needs 49 months of prices, has 48"
+    # Enough history, so the gap has another cause and must not be blamed on it.
+    assert "incomplete fold coverage" in _summary_line(backtest, months=49)
 
 
 def test_model_comparison_ranks_every_model_and_sets_incomplete_ones_apart():
@@ -480,11 +488,11 @@ def test_summary_never_compares_incomplete_folds(monkeypatch):
     complete = {"mase": 1.0, "folds": 4.0, "attempted_folds": 4.0, "mase_folds": 4.0}
     result = SimpleNamespace(
         ticker="TEST",
-        monthly=pd.Series([100.0]),
+        monthly=pd.Series([100.0] * 60),  # enough history: the folds are the problem
         forecast=SimpleNamespace(point=pd.Series([101.0]), intervals={}),
         sentiment=SimpleNamespace(label=lambda: "no news", effective=0.0, n_articles=0),
         backtest={"holt_winters": incomplete, "seasonal_naive": complete},
     )
     logger = Mock()
-    cli._summarize(result, logger)
+    cli._summarize(result, config.AppConfig(), logger)
     assert "comparison unavailable" in logger.info.call_args_list[0].args[-1]

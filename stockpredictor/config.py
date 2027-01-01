@@ -17,6 +17,11 @@ SEASONAL_PERIODS = 12
 MIN_MONTHS_FOR_SEASONAL = 2 * SEASONAL_PERIODS  # 24
 # Below this we cannot fit anything meaningful at all.
 MIN_MONTHS_FOR_ANY_FIT = 6
+# Below this a forecast runs but carries a warning. Measured on 36 large US stocks,
+# 2002-2026 (460 twelve-month forecasts per history length): the 95% band held the
+# real month-12 price 43-54% of the time with 6-12 months of history, 67-75% with
+# 15-21, 80-83% with 24-30, 87% with 36 and about 90% with 48-60.
+MIN_RELIABLE_HISTORY_MONTHS = 36
 # Two-sided prediction-interval coverages to draw (95% and 80%).
 INTERVAL_ALPHAS = (0.05, 0.20)
 # Monthly resampling: "last" keeps the month-end close (the value a point-in-time

@@ -151,7 +151,7 @@ def _model_comparison(backtest: dict[str, dict[str, float]]) -> str | None:
     return ", ".join([f"{label} {score:.3f}" for score, label in sorted(ranked)] + unranked)
 
 
-def _summarize(result: pipeline.TickerResult, logger) -> None:
+def _summarize(result: pipeline.TickerResult, cfg: config.AppConfig, logger) -> None:
     change = (result.forecast.point.iloc[-1] / result.monthly.iloc[-1] - 1) * 100
     hw = result.backtest.get("holt_winters", {})
     hw_mase = hw.get("mase", float("nan"))
@@ -164,7 +164,11 @@ def _summarize(result: pipeline.TickerResult, logger) -> None:
         outcome = "beats" if hw_mase < rival_mase else "WORSE than"
         verdict = f"{outcome} best baseline ({rival.replace('_', '-')}, MASE {rival_mase:.3f})"
     elif result.backtest:
-        verdict = "incomplete fold coverage; comparison unavailable"
+        needed = forecast.months_needed_for_verdict(cfg)
+        if len(result.monthly) < needed:
+            verdict = f"no verdict: needs {needed} months of prices, has {len(result.monthly)}"
+        else:
+            verdict = "incomplete fold coverage; comparison unavailable"
     logger.info(
         "%s: %d-mo change %+.1f%% | news=%s (eff %.3f, n=%d) | backtest MASE=%.3f %s",
         result.ticker,
@@ -351,7 +355,7 @@ def main(argv: list | None = None) -> int:
                     raise OSError("Required forecast outputs could not be written")
                 if store is not None:
                     store.save_run(result, run_date, cfg)
-                _summarize(result, logger)
+                _summarize(result, cfg, logger)
                 if args.simulate:
                     _run_and_print_simulation(ticker, cfg, result, out_dir, store, logger)
             except (ValueError, forecast.InsufficientDataError) as exc:

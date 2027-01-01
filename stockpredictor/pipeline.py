@@ -18,7 +18,7 @@ import pandas as pd
 from . import config, data, evaluation, forecast, news, portfolio, sentiment, strategy
 from .forecast import ForecastResult
 from .reproducibility import code_version, data_fingerprint
-from .sanitize import sanitize_ticker
+from .sanitize import sanitize_ticker, scrub
 from .sentiment import Scorer, SentimentResult
 from .serialization import json_safe
 
@@ -61,6 +61,10 @@ def run_ticker(
     monthly, warns = data.to_monthly(df, ticker, agg=cfg.monthly_agg, end=cfg.end or None)
 
     fcast = forecast.forecast_with_intervals(monthly, cfg)
+    short_history = forecast.short_history_warning(len(monthly))
+    if short_history is not None:
+        warns.append(short_history)
+        logger.warning("%s: %s", scrub(ticker), short_history)
     bt = {}
     if run_backtest:
         bt_models = None

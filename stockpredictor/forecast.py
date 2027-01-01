@@ -42,6 +42,29 @@ class ForecastResult:
     seasonal_used: bool = False
 
 
+def short_history_warning(n_months: int) -> str | None:
+    """
+    A caution for a forecast fitted on too little history, or ``None`` if there is enough.
+
+    A few months of prices cannot show how far a stock really moves, so both the trend
+    and the simulated bands come out overconfident. The stated rates are the measured
+    ones documented at ``config.MIN_RELIABLE_HISTORY_MONTHS``.
+    """
+    if n_months >= config.MIN_RELIABLE_HISTORY_MONTHS:
+        return None
+    if n_months <= 12:
+        held = "about half the time"
+    elif n_months < 24:
+        held = "about 70% of the time"
+    else:
+        held = "about 80% of the time"
+    return (
+        f"only {n_months} months of prices, so this forecast is unreliable: in tests on real "
+        f"stocks with this little history, the 95% range held the actual price {held} "
+        f"(use {config.MIN_RELIABLE_HISTORY_MONTHS}+ months if the stock has them)"
+    )
+
+
 def _future_index(index: pd.Index, horizon: int) -> pd.DatetimeIndex:
     """Build the next ``horizon`` month-end timestamps after ``index``."""
     freq = getattr(index, "freq", None) or "ME"
@@ -213,6 +236,16 @@ def comparable_mase(*summaries: dict[str, float]) -> bool:
 # ``naive`` (last value): a price from 12 months ago is a far weaker predictor, so
 # beating ``seasonal_naive`` alone says very little.
 BASELINES = ("naive", "seasonal_naive", "drift")
+
+
+def months_needed_for_verdict(cfg: config.AppConfig) -> int:
+    """
+    Months of prices needed before the model can be compared with the baselines.
+
+    Every fold must yield a MASE, and MASE is scaled by a one-season-back error, so the
+    earliest training window needs more than one season in front of all the folds.
+    """
+    return cfg.backtest_folds * cfg.backtest_horizon + cfg.seasonal_periods + 1
 
 
 def strongest_baseline(
