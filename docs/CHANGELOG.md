@@ -7,17 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-> **Backtest numbers are not comparable with earlier runs.** The default fold count,
-> the definition of directional accuracy, and the baseline named in the verdict all
-> changed (see below). Forecasts, intervals, and simulated trading results under the
-> default settings are numerically unchanged, so the published study in
-> `docs/RESULTS.md` still stands. Its recorded `variant_id` values identify the code
-> and configuration that produced them, so a fresh run gets different ids: the code
-> changed, and the simulation configuration now includes the `seasonal`,
-> `calibrate_sigma` and `return_estimate` settings.
+## [0.3.0] - 2027-01-02
+
+> **Forecasts and backtest numbers are not comparable with 0.2.0.** The model is now
+> fitted to log prices at each month's close instead of to monthly averages. The default
+> fold count, the definition of directional accuracy, and the baseline named in the
+> verdict changed too (see below).
+>
+> The published study in `docs/RESULTS.md` still stands. It was run on a development
+> version from October 2026, and forecasts, intervals, and simulated trading results under
+> the default settings have been numerically unchanged since. Its recorded `variant_id`
+> values identify the code and configuration that produced them, so a fresh run gets
+> different ids: the code changed, and the simulation configuration now includes the
+> `seasonal`, `calibrate_sigma` and `return_estimate` settings.
 
 ### Added
 
+- Paper-trading simulator (`--simulate`, and a checkbox in the dashboard). It walks forward
+  month by month, long-only, and charges costs on every trade. Positions are sized by
+  volatility targeting or fractional Kelly. The scorecard compares the result with
+  buy-and-hold and the risk-free rate, and counts how many variants were tried. No real
+  orders are ever placed.
 - `--seasonal {auto,off}` (`AppConfig.seasonal`). `auto`, the default, is the existing
   behavior; `off` fits level and trend only. The setting is part of the simulation's
   `variant_id` and of the signal cache key.
@@ -62,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Python 3.10 or newer is required; 3.9 is no longer supported.
 - `--no-sentiment` no longer requests or scores news. It used to fetch headlines for
   every ticker and then leave them out of the forecast, which spent NewsAPI quota for
   nothing. Such a run now needs no key and no scorer, and writes an empty
@@ -240,6 +251,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial single-script version that multiplied the forecast by `(1 + sentiment)` with no backtest.
 
-[Unreleased]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/releases/tag/v0.1.0
+[Unreleased]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/652c1a9...v0.3.0
+[0.2.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/62189ce...652c1a9
+[0.1.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/tree/62189ce

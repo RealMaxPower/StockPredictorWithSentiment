@@ -6,7 +6,7 @@
 [![CI](https://github.com/RealMaxPower/StockPredictorWithSentiment/actions/workflows/ci.yml/badge.svg)](https://github.com/RealMaxPower/StockPredictorWithSentiment/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Python](https://img.shields.io/badge/python-3.10%20to%203.14-blue.svg)](https://www.python.org/downloads/)
-[![Status](https://img.shields.io/badge/status-v0.2%20%C2%B7%20educational%20demo-orange.svg)](#)
+[![Status](https://img.shields.io/badge/status-v0.3%20%C2%B7%20educational%20demo-orange.svg)](#)
 
 This tool forecasts the next 12 months of a stock's price from its history **with
 prediction intervals**, contextualizes it with recent news sentiment, and —
@@ -20,7 +20,7 @@ question: *would trading on this forecast have made money after costs?* (Usually
 > the honest takeaway from the built-in backtest is usually "treat the wide
 > uncertainty band seriously." This tool is for learning, not trading.
 
-**At a glance:** v0.2 · modular Python package · regression tests with mocked network clients ·
+**At a glance:** v0.3 · modular Python package · regression tests with mocked network clients ·
 CI on Python 3.10 to 3.14 · CLI + Streamlit dashboard · forecasts run with **no API key**.
 
 ---

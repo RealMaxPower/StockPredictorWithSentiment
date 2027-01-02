@@ -20,6 +20,7 @@ without touching the network.
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+# The one place the version is set: pyproject.toml reads it from here.
+__version__ = "0.3.0"
 
 __all__ = ["__version__"]
