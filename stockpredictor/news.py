@@ -12,6 +12,7 @@ mocked client. Two key fixes over the original:
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
@@ -60,6 +61,29 @@ _KEY_ERROR_CODES = frozenset(
 def _is_key_error(code: object) -> bool:
     # ``code`` is provider-controlled and may be unhashable; test the type first.
     return isinstance(code, str) and code in _KEY_ERROR_CODES
+
+
+# "Your plan permits you to request articles as far back as 2026-12-01, but ..."
+_PLAN_START = re.compile(r"as far back as ([0-9]{4}-[0-9]{2}-[0-9]{2})\b")
+
+
+def _plan_start(message: object, win_from: str, win_to: str) -> str | None:
+    """The first full day the plan serves, when that still leaves part of the window.
+
+    NewsAPI refuses a whole request if only its start is too old, and names how far
+    back the plan goes. It refuses that date as well ("as far back as 2026-12-01, but
+    you have requested 2026-12-01"), so the day after it is used. Only a valid date is
+    taken from the message, and it is rebuilt here, so no provider text can reach a
+    log line or the next request.
+    """
+    match = _PLAN_START.search(str(message))
+    if not match:
+        return None
+    try:
+        start = (date.fromisoformat(match[1]) + timedelta(days=1)).isoformat()
+    except (ValueError, OverflowError):
+        return None
+    return start if win_from < start < win_to else None
 
 
 _COMPANY_NAMES = {
@@ -117,9 +141,10 @@ def ticker_to_company_name(ticker: str) -> str:
     return _COMPANY_NAMES.get(ticker.upper(), ticker)
 
 
+_FINANCE_TERMS = ("stock", "shares", "earnings")
 # Required alongside a bare symbol when no company name is known, so the match is
 # at least about a traded security.
-_FINANCE_CONTEXT = "(stock OR shares OR earnings)"
+_FINANCE_CONTEXT = f"({' OR '.join(_FINANCE_TERMS)})"
 
 
 def build_query(ticker: str) -> str:
@@ -127,14 +152,16 @@ def build_query(ticker: str) -> str:
 
     A bare symbol is a poor search term: ``NOW``, ``T``, ``V``, ``ALL`` and ``IT``
     are ordinary words, so OR-ing the symbol into the query (as this used to) pulls
-    in arbitrary headlines whose sentiment then tilts the forecast. A known company
-    is therefore searched by its quoted name alone; an unknown symbol is searched
-    as an exact phrase that must appear with a finance term.
+    in arbitrary headlines whose sentiment then tilts the forecast. The company name
+    alone is not enough either: "Visa" returned passport and immigration stories, and
+    "Intel" laptop reviews. A known company is therefore searched as "<name> stock",
+    "<name> shares" or "<name> earnings"; an unknown symbol is searched as an exact
+    phrase that must appear with a finance term.
     """
     symbol = ticker.upper()
     company = _COMPANY_NAMES.get(symbol)
     if company:
-        return f'"{company}"'
+        return " OR ".join(f'"{company} {term}"' for term in _FINANCE_TERMS)
     return f'"{symbol}" AND {_FINANCE_CONTEXT}'
 
 
@@ -212,8 +239,9 @@ def fetch_articles(
 ) -> list[dict[str, object]]:
     """
     Fetch normalized article dicts with retry/backoff and a fixed historical
-    window. Unsupported ranges and empty responses return no news. Provider date
-    filters are also enforced locally using each article's publication timestamp.
+    window. If the plan does not go back to the start of the window, the part it does
+    cover is used. Unsupported ranges and empty responses return no news. Provider
+    date filters are also enforced locally using each article's publication timestamp.
     """
     cfg = cfg or config.AppConfig()
     cfg.validate()
@@ -221,8 +249,6 @@ def fetch_articles(
     # Untrusted ticker/query are echoed in log lines below; scrub once for logging.
     log_ticker, log_query = scrub(ticker), scrub(query)
     win_from, win_to = _news_window(end_date, cfg.news_lookback_days)
-    start = datetime.fromisoformat(win_from).replace(tzinfo=timezone.utc)
-    end = datetime.fromisoformat(win_to).replace(tzinfo=timezone.utc)
     if end_date and win_to < end_date:
         logger.warning(
             "%s: end date %s is in the future; using news before %s",
@@ -243,6 +269,40 @@ def fetch_articles(
         )
 
     logger.info("%s: news query %s, window %s..%s", log_ticker, log_query, win_from, win_to)
+    return _fetch_window(client, log_ticker, query, win_from, win_to, cfg, sleeper)
+
+
+def _fetch_window(
+    client,
+    log_ticker: str,
+    query: str,
+    win_from: str,
+    win_to: str,
+    cfg: config.AppConfig,
+    sleeper: Callable[[float], None],
+    *,
+    may_narrow: bool = True,
+) -> list[dict[str, object]]:
+    """Request one window, narrowing its start at most once to what the plan serves."""
+    start = datetime.fromisoformat(win_from).replace(tzinfo=timezone.utc)
+    end = datetime.fromisoformat(win_to).replace(tzinfo=timezone.utc)
+
+    def window_refused(message: object) -> list[dict[str, object]]:
+        plan_start = _plan_start(message, win_from, win_to) if may_narrow else None
+        if plan_start is None:
+            logger.warning("%s: requested news window unavailable; using no news", log_ticker)
+            return []
+        logger.warning(
+            "%s: this NewsAPI plan does not go back to %s; using news from %s..%s instead",
+            log_ticker,
+            win_from,
+            plan_start,
+            win_to,
+        )
+        return _fetch_window(
+            client, log_ticker, query, plan_start, win_to, cfg, sleeper, may_narrow=False
+        )
+
     for attempt in range(cfg.max_retries):
         try:
             if attempt > 0:
@@ -264,10 +324,7 @@ def fetch_articles(
                 code = resp.get("code")
                 logger.warning("%s: NewsAPI error (%s)", log_ticker, _error_code_for_log(code))
                 if code == "parameterInvalid":
-                    logger.warning(
-                        "%s: requested news window unavailable; using no news", log_ticker
-                    )
-                    return []
+                    return window_refused(resp.get("message"))
                 if _is_key_error(code):
                     logger.error("%s: NewsAPI key rejected; using no news", log_ticker)
                     return []
@@ -307,8 +364,7 @@ def fetch_articles(
             # Inspect privately to preserve historical-range fallback behavior.
             msg = str(exc)
             if "parameterInvalid" in msg or "too far in the past" in msg:
-                logger.warning("%s: requested news window unavailable; using no news", log_ticker)
-                return []
+                return window_refused(msg)
             if _is_key_error(code):
                 logger.error("%s: NewsAPI key rejected; using no news", log_ticker)
                 return []
