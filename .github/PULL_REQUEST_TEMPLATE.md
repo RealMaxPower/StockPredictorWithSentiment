@@ -22,7 +22,7 @@ Please fill out the sections below. Keep PRs focused and small where possible.
 
 - [ ] Ran `ruff check .` (lint passes)
 - [ ] Ran `ruff format --check .` (formatting passes)
-- [ ] `mypy stockpredictor` is clean
+- [ ] `mypy stockpredictor app.py` is clean
 - [ ] `pytest --cov=stockpredictor` passes
 - [ ] Tests add NO real network calls (price/news clients are mocked)
 - [ ] Updated `docs/CHANGELOG.md` under **Unreleased** if the change is user-facing
