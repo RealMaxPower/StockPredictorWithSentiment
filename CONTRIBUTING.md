@@ -61,6 +61,10 @@ ruff check . --fix
   unbounded multipliers or single-point "predictions" that imply false precision.
 - **Don't commit secrets.** `NEWSAPI_KEY` belongs in your shell environment or local Streamlit secrets
   (`.streamlit/secrets.toml` is gitignored). See [SECURITY.md](SECURITY.md).
+  CI scans the full history with [gitleaks](https://github.com/gitleaks/gitleaks) and
+  fails on a finding, but by then the key is already public. Run
+  `gitleaks git --pre-commit --staged --redact` before you commit to catch it locally;
+  it reads the project's rules from `.gitleaks.toml`.
 - **Type hints + docstrings** on public functions; `mypy` must stay clean.
 
 ## Reporting bugs / requesting features
