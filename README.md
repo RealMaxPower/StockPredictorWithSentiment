@@ -303,8 +303,9 @@ deflated-Sharpe multiple-testing correction) is explicit future work.
    from the forecast origin; a flat forecast (naive) makes no directional call and gets
    no score.
 4. **News** — NewsAPI articles in the window ending at `--end`, scored with VADER (or
-   FinBERT). A known company is searched by name, not by its bare symbol (`NOW`, `T` and
-   `V` are ordinary words), and syndicated copies of a headline count once.
+   FinBERT). A known company is searched as "NAME stock", "NAME shares" or "NAME
+   earnings", not by its bare symbol (`NOW`, `T` and `V` are ordinary words), and
+   syndicated copies of a headline count once.
 5. **Sentiment tilt** — a bounded, decaying, confidence-shrunk nudge — not a raw multiplier.
 6. **Output** — PNG + interactive HTML + JSON; optionally cached/recorded in SQLite.
 
@@ -383,8 +384,10 @@ recent Friday (hardened against a missing/unwritable README and silent no-ops).
 
 ## Troubleshooting
 
-- **News window too old**: NewsAPI's free tier only serves ~30 days. If `--end` is
-  older, the run warns and falls back; the sentiment tilt stays bounded and small.
+- **News window too old**: NewsAPI's free tier only serves about the last month, and the
+  news window is the 30 days before `--end`. If `--end` is a few days back, the run warns
+  and uses the part of the window the plan covers. If all of it is too old, the run
+  warns and uses no news.
 - **Short history**: tickers with <24 monthly points fall back to a non-seasonal fit;
   <6 points are skipped with a clear error. Anything under 36 months carries a warning,
   because the bands are overconfident there: on 36 large US stocks the 95% band held the

@@ -71,9 +71,13 @@ def test_company_map_dedup_and_lookup():
     ("ticker", "company"),
     [("NOW", "ServiceNow"), ("T", "AT&T"), ("V", "Visa"), ("aapl", "Apple")],
 )
-def test_known_company_is_searched_by_name_without_the_bare_symbol(ticker, company):
-    # "NOW", "T" and "V" are ordinary words: OR-ing the symbol in matched anything.
-    assert news.build_query(ticker) == f'"{company}"'
+def test_known_company_is_searched_by_name_as_a_stock(ticker, company):
+    # "NOW", "T" and "V" are ordinary words: OR-ing the symbol in matched anything. So
+    # is "Visa": searched alone, it returned passport and immigration stories.
+    assert (
+        news.build_query(ticker)
+        == f'"{company} stock" OR "{company} shares" OR "{company} earnings"'
+    )
 
 
 @pytest.mark.parametrize("ticker", ["ZZZZ", "ALL", "^GSPC"])
@@ -86,7 +90,8 @@ def test_unknown_symbol_is_an_exact_phrase_that_needs_finance_context(ticker):
 def test_query_reaches_the_client(cfg):
     c = Client([ARTS])
     news.fetch_articles(c, "NOW", end_date="2024-12-31", cfg=cfg, sleeper=NOOP)
-    assert c.calls[0]["q"] == '"ServiceNow"'
+    assert c.calls[0]["q"] == news.build_query("NOW")
+    assert '"ServiceNow stock"' in c.calls[0]["q"]
 
 
 def _article(title, url, published="2024-12-20T00:00:00Z"):
@@ -189,6 +194,90 @@ def test_sdk_range_exception_does_not_retry_without_dates(cfg):
     client = RejectingClient()
     assert news.fetch_articles(client, "AAPL", "2024-12-31", cfg, NOOP) == []
     assert client.calls == 1
+
+
+def _refusal(message):
+    # The shape and wording of a real free-plan refusal (2027-01-02).
+    return {"status": "error", "code": "parameterInvalid", "message": message}
+
+
+PLAN_MESSAGE = (
+    "You are trying to request results too far in the past. Your plan permits you to request "
+    "articles as far back as {}, but you have requested 2024-12-01. "
+    "You may need to upgrade to a paid plan."
+)
+
+
+class RefusesOnce:
+    """Refuses the first request as the SDK does, then answers; or always refuses."""
+
+    def __init__(self, message, *, raised, always=False):
+        self.payload, self.raised, self.always, self.calls = _refusal(message), raised, always, []
+
+    def get_everything(self, **kwargs):
+        self.calls.append(kwargs)
+        if len(self.calls) > 1 and not self.always:
+            return ARTS
+        if self.raised:
+            raise NewsAPIException(self.payload)
+        return self.payload
+
+
+@pytest.mark.parametrize("raised", [False, True], ids=["response", "sdk-exception"])
+def test_window_starting_before_the_plan_is_narrowed_not_dropped(cfg, caplog, raised):
+    # NewsAPI refuses the whole request when only its start is too old, so an --end a
+    # few days back used to lose every article, including those the plan does serve.
+    client = RefusesOnce(PLAN_MESSAGE.format("2024-12-10"), raised=raised)
+    waits = []
+    out = news.fetch_articles(client, "AAPL", "2024-12-31", cfg, waits.append)
+    assert [a["title"] for a in out] == ["X beats earnings"]
+    assert [(c["from_param"], c["to"]) for c in client.calls] == [
+        ("2024-12-01", "2024-12-31"),
+        ("2024-12-11", "2024-12-31"),  # the day after the named date
+    ]
+    assert waits == []  # a different request, not a retry: no backoff
+    assert "does not go back to 2024-12-01; using news from 2024-12-11..2024-12-31" in caplog.text
+    assert "using no news" not in caplog.text
+
+
+def test_named_date_is_itself_refused_so_the_next_day_is_used(cfg):
+    # Seen live: "as far back as 2026-12-01, but you have requested 2026-12-01".
+    client = RefusesOnce(PLAN_MESSAGE.format("2024-12-01"), raised=True)
+    assert len(news.fetch_articles(client, "AAPL", "2024-12-31", cfg, NOOP)) == 1
+    assert [c["from_param"] for c in client.calls] == ["2024-12-01", "2024-12-02"]
+
+
+def test_articles_before_the_narrowed_start_are_excluded(cfg):
+    client = RefusesOnce(PLAN_MESSAGE.format("2024-12-25"), raised=True)
+    assert news.fetch_articles(client, "AAPL", "2024-12-31", cfg, NOOP) == []  # dated 12-20
+    assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize("raised", [False, True], ids=["response", "sdk-exception"])
+def test_window_is_narrowed_at_most_once(cfg, caplog, raised):
+    client = RefusesOnce(PLAN_MESSAGE.format("2024-12-10"), raised=raised, always=True)
+    assert news.fetch_articles(client, "AAPL", "2024-12-31", cfg, NOOP) == []
+    assert len(client.calls) == 2
+    assert "using no news" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "oldest",
+    [
+        "2024-12-30",  # the first full day is where the window ends
+        "2026-12-01",  # the whole window is too old
+        "2024-11-30",  # would repeat the refused request
+        "2024-13-45",  # not a date
+        "9999-12-31",  # has no next day
+        "private-canary",
+    ],
+)
+def test_unusable_plan_start_falls_back_to_no_news(cfg, caplog, oldest):
+    client = RefusesOnce(PLAN_MESSAGE.format(oldest), raised=True)
+    assert news.fetch_articles(client, "AAPL", "2024-12-31", cfg, NOOP) == []
+    assert len(client.calls) == 1
+    assert "using no news" in caplog.text
+    _assert_private_details_not_logged(caplog, "private-canary", "upgrade to a paid plan")
 
 
 def _assert_private_details_not_logged(caplog, *private_values):

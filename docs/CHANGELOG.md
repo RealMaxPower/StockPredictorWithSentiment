@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- A known company's news is searched as "NAME stock", "NAME shares" or "NAME earnings"
+  instead of by name alone. Searching for "Visa" returned passport and immigration
+  stories, which then set the sentiment for `V`. Sentiment scores and the forecast tilt
+  are therefore not comparable with 0.3.0.
+
+### Fixed
+- An `--end` date a few days in the past no longer loses all news on NewsAPI's free plan.
+  The plan refuses a whole request if only the start of the window is too old. The window
+  now starts on the first full day the plan covers, and a warning gives the dates used.
+  This costs one extra request per ticker when it happens.
+
 ## [0.3.0] - 2027-01-02
 
 > **Forecasts and backtest numbers are not comparable with 0.2.0.** The model is now
