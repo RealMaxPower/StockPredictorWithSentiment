@@ -265,6 +265,31 @@ def test_dashboard_reload_logs_cached_execution_once(dashboard, monkeypatch):
         assert identities[0]["execution_id"] != identities[1]["execution_id"]
 
 
+def test_failed_ticker_stays_reported_until_the_next_run(dashboard):
+    at, _, fetch = dashboard
+    success = fetch.return_value
+    fetch.side_effect = [success, ValueError("No data fetched")]
+    at.run()
+    at.text_input[0].set_value("AAPL,GONE").run()
+    at.button[0].click().run()
+    assert ["Could not run GONE: No data fetched"] == [error.value for error in at.error]
+    at.slider[0].set_value(10).run()  # any widget change reruns the script
+    assert ["Could not run GONE: No data fetched"] == [error.value for error in at.error]
+
+    fetch.side_effect = None
+    at.button[0].click().run()
+    assert not at.error
+
+
+def test_only_failures_stay_reported_too(dashboard):
+    at, _, fetch = dashboard
+    fetch.side_effect = ValueError("No data fetched")
+    at.run()
+    at.button[0].click().run()
+    at.slider[0].set_value(10).run()
+    assert "No data fetched" in at.error[0].value
+
+
 def test_dashboard_surfaces_failed_forecast_without_exception(dashboard):
     at, _, fetch = dashboard
     fetch.side_effect = ValueError("No complete monthly prices")

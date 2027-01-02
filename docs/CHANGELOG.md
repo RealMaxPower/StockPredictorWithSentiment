@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run history records which sentiment scorer produced each run (`sentiment_model`
   in the `runs` table). Existing databases gain the column automatically; their
   earlier rows stay `NULL` because the scorer used for them is unknown.
+- Python 3.13 and 3.14 are tested in CI, next to 3.10 to 3.12.
 - CI tests the documented `pip install -r requirements.txt` path on every
   supported Python, and runs the real FinBERT model so bumps to that extra are
   verified.
@@ -132,6 +133,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The offline scripts no longer use a `read_csv` option that pandas 4 removes. Prices are
   still read exactly.
 - `update_readme_date.py` exits with an error when it cannot write the README.
+- `--sentiment-model finbert` no longer fails on a headline that is short in characters but
+  long in tokens (emoji, Chinese or Japanese text). One such article used to stop the
+  forecast for that ticker.
+- The dashboard keeps showing which tickers failed after you change a setting. The error
+  used to disappear on the next click. It also says when a simulation is running.
 - Forecasts from less than 36 months of prices carry a warning in the CLI, the dashboard
   and `TICKER_metrics.json`. Newly listed stocks used to get a forecast with no caution,
   although their 95% band is badly overconfident: measured on 36 large US stocks, it

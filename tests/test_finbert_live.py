@@ -38,6 +38,11 @@ def test_finbert_scores_have_the_expected_sign(scorer, text, low, high):
     assert low <= scorer.score(text) <= high
 
 
+def test_text_with_more_tokens_than_the_model_accepts(scorer):
+    # One token per character: 512 characters become 514 tokens, over the model's limit.
+    assert -1.0 <= scorer.score("株" * 600) <= 1.0
+
+
 def test_one_bad_headline_does_not_cancel_nine_good_ones(scorer):
     good = [
         "Company beats earnings expectations, shares surge",
