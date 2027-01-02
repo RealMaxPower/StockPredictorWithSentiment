@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are therefore not comparable with 0.3.0.
 
 ### Fixed
+- VADER, the default sentiment scorer, no longer counts "share" and "shares" as positive
+  words. "Apple shares fall" used to score +0.30 and now scores 0. FinBERT is unaffected.
 - An `--end` date a few days in the past no longer loses all news on NewsAPI's free plan.
   The plan refuses a whole request if only the start of the window is too old. The window
   now starts on the first full day the plan covers, and a warning gives the dates used.
