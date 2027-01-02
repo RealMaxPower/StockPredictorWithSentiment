@@ -100,7 +100,7 @@ def _run(
     return result, cfg
 
 
-@st.cache_data(show_spinner=False, ttl=3600, max_entries=64)
+@st.cache_data(show_spinner="Simulating trades month by month…", ttl=3600, max_entries=64)
 def _simulate(ticker: str, monthly: pd.Series, cfg: config.AppConfig, implementation: str):
     """Cache a result and its execution identity; recording stays outside the cache."""
     return run_simulation(ticker, cfg, monthly=monthly), uuid4().hex
@@ -327,7 +327,8 @@ def main() -> None:
         sizing = st.selectbox("Position sizing", ["vol", "kelly"], disabled=not simulate)
         go = st.button("Run forecast", type="primary")
 
-    if not go and not st.session_state.get("forecast_results"):
+    ran = st.session_state.get("forecast_results") or st.session_state.get("forecast_errors")
+    if not go and not ran:
         st.write("Set parameters in the sidebar and click **Run forecast**.")
         return
 
@@ -348,6 +349,7 @@ def main() -> None:
             return
 
         results: dict = {}
+        errors: list[str] = []
         progress = st.progress(0.0, text="Running forecasts…")
         for i, tk in enumerate(tickers):
             try:
@@ -355,12 +357,17 @@ def main() -> None:
                     tk, start, end, page_size, sentiment_enabled, has_key, code_version()
                 )
             except Exception as exc:  # noqa: BLE001
-                st.error(f"Could not run {tk}: {exc}")
+                errors.append(f"Could not run {tk}: {exc}")
             progress.progress((i + 1) / len(tickers), text=f"Ran {tk}")
         progress.empty()
 
         st.session_state["forecast_results"] = results
+        st.session_state["forecast_errors"] = errors
 
+    # Drawn from session state like the results: every widget change reruns this script,
+    # and a failed ticker must not silently vanish from the page when that happens.
+    for message in st.session_state.get("forecast_errors", []):
+        st.error(message)
     results = st.session_state.get("forecast_results", {})
     if not results:
         return

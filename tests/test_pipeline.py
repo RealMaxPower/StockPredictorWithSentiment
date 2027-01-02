@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -38,7 +39,7 @@ def test_persist_outputs_writes_files(cfg, fake_downloader, fake_news_client, tm
     assert os.path.exists(paths["news"])
     assert os.path.exists(paths["metrics"])
     assert os.path.getsize(paths["plot"]) > 0
-    payload = json.loads(open(paths["metrics"]).read())
+    payload = json.loads(Path(paths["metrics"]).read_text(encoding="utf-8"))
     assert set(payload["intervals"]) == {"80", "95"}
     assert "holt_winters" in payload["backtest"]
 
@@ -55,7 +56,7 @@ def test_html_charts_share_one_offline_plotly_bundle(cfg, fake_downloader, tmp_p
     for chart in (forecast_paths["html"], sim_paths["sim_html"]):
         # ...but each chart references it instead of embedding megabytes of its own.
         assert os.path.getsize(chart) < 500_000
-        assert 'src="plotly.min.js"' in open(chart, encoding="utf-8").read()
+        assert 'src="plotly.min.js"' in Path(chart).read_text(encoding="utf-8")
 
 
 def test_run_ticker_records_which_scorer_ran(cfg, fake_downloader, fake_news_client):

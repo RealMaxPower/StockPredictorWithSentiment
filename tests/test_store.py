@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from threading import Barrier
 
 import numpy as np
@@ -267,7 +268,8 @@ def test_simulation_metadata_and_distinct_variant_count():
 
 def test_existing_simulation_table_gains_metadata_columns(tmp_path):
     path = str(tmp_path / "old-sim.db")
-    with sqlite3.connect(path) as connection:
+    # A connection's own "with" commits but does not close it.
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript(store._SCHEMA)
         connection.execute("INSERT INTO simulations (ticker, variant_id) VALUES ('TEST', 'old')")
         connection.execute("INSERT INTO simulations (ticker, variant_id) VALUES ('TEST', 'old')")

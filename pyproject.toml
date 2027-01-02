@@ -60,7 +60,7 @@ ignore = ["E501"]  # line length handled by the formatter
 [tool.mypy]
 # Target 3.12: numpy's stubs use PEP 695 `type` statements that mypy only
 # accepts when targeting >=3.12, so this sits above our 3.10 floor. Runtime
-# compatibility across 3.10-3.12 is verified by the pytest matrix in CI.
+# compatibility across 3.10-3.14 is verified by the pytest matrix in CI.
 python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_ignores = true
@@ -69,6 +69,12 @@ no_implicit_optional = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# A deprecation in a dependency should fail here, not when the next release removes it.
+filterwarnings = [
+    "error",
+    # Inside vaderSentiment 3.3.2 (its latest release) on Python 3.14; not ours to fix.
+    'ignore:codecs\.open\(\) is deprecated:DeprecationWarning',
+]
 
 [tool.coverage.run]
 source = ["stockpredictor"]

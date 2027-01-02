@@ -115,8 +115,9 @@ def _fake_transformers(monkeypatch, output):
     def pipeline(task, model, top_k):
         calls.update(task=task, model=model, top_k=top_k)
 
-        def _pipe(text):
+        def _pipe(text, **kwargs):
             calls["texts"].append(text)
+            calls["kwargs"] = kwargs
             return output
 
         return _pipe
@@ -169,3 +170,4 @@ def test_finbert_skips_empty_text_and_truncates_long_text(monkeypatch):
     assert calls["texts"] == []  # empty text never reaches the model
     assert scorer.score("x" * 2000) == 0.0
     assert len(calls["texts"][0]) == 512
+    assert calls["kwargs"] == {"truncation": True, "max_length": 512}  # and 512 tokens

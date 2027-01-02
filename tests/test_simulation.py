@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -68,7 +69,7 @@ def test_persist_simulation_writes_artifacts(seasonal_monthly, cfg, tmp_path):
     paths = pipeline.persist_simulation_outputs(report, str(tmp_path), cfg)
     assert os.path.getsize(paths["sim_metrics"]) > 0
     assert os.path.getsize(paths["sim_plot"]) > 0
-    payload = json.loads(open(paths["sim_metrics"]).read())
+    payload = json.loads(Path(paths["sim_metrics"]).read_text(encoding="utf-8"))
     assert payload["ticker"] == "NVDA"
     assert "gross" not in json.dumps(payload).lower()  # no gross-of-cost headline
 

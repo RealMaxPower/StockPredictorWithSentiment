@@ -88,8 +88,9 @@ class FinBertScorer:
         if not text:
             return 0.0
         # Any: transformers annotates this as list[dict], but top_k=None nests one
-        # list of label dicts per input.
-        output: Any = self._pipe(text[:512])
+        # list of label dicts per input. The model accepts 512 tokens, not characters:
+        # emoji or CJK text can use a token each, plus two the tokenizer adds.
+        output: Any = self._pipe(text[:512], truncation=True, max_length=512)
         scores = {d["label"].lower(): d["score"] for d in output[0]}
         return float(scores.get("positive", 0.0) - scores.get("negative", 0.0))
 
