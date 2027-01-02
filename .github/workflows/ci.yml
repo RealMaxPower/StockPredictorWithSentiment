@@ -121,3 +121,31 @@ jobs:
         # release yet. It needs an ImageMath divide/modulo on a crafted image; we
         # only save charts. Drop the flag once pillow ships a fix.
         run: pip-audit --strict -r requirements.txt --ignore-vuln CVE-2026-137940
+
+  # Scans every commit reachable from the checked-out ref for credentials: the
+  # built-in gitleaks rules plus the NewsAPI key shape defined in .gitleaks.toml.
+  # A finding here is already public, so treat it as a leak: revoke the key first,
+  # then clean up. Values are redacted because these logs are public too.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Bump the version and the checksum together. The checksum is the
+      # linux_x64 line of gitleaks_<version>_checksums.txt on the release page.
+      GITLEAKS_VERSION: "8.30.0"
+      GITLEAKS_SHA256: "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history, not only the tip
+
+      - name: Install gitleaks (pinned release, checksum verified)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+
+      - name: Scan history for secrets
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .'

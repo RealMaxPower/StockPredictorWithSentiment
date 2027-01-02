@@ -1,0 +1,19 @@
+# gitleaks configuration, picked up automatically by the CI `secrets` job and by any
+# local `gitleaks` run from the repository root.
+# Reference: https://github.com/gitleaks/gitleaks#configuration
+
+[extend]
+useDefault = true
+
+# The one credential this project handles is a NewsAPI key: 32 hex characters.
+# The built-in generic rule wants a keyword such as "key" or "token" beside the
+# value and a minimum entropy, so it misses a key pasted on its own (a JSON value,
+# a comment) and a share of keys even with the keyword. This rule flags the shape.
+#
+# A harmless 32-hex value (an MD5 digest, a UUID without dashes) can be allowed by
+# ending its line with a `gitleaks:allow` comment.
+[[rules]]
+id = "newsapi-key-shape"
+description = "32-character hex string, the shape of a NewsAPI key"
+regex = '''(?:^|[^0-9A-Fa-f])([0-9A-Fa-f]{32})(?:[^0-9A-Fa-f]|$)'''
+secretGroup = 1
