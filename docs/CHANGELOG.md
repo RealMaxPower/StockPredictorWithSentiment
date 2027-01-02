@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Python 3.11 or newer is required. Python 3.10 reached end of life on 2026-10-01, and
+  current releases of pandas, matplotlib and streamlit no longer support it. If you
+  need 3.10, stay on `v0.3.1`.
+
 ## [0.3.1] - 2027-01-02
 
 ### Changed

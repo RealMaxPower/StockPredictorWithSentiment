@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from newsapi.newsapi_exception import NewsAPIException
@@ -46,7 +46,7 @@ def test_future_end_is_clamped_to_today():
 def test_future_end_still_gets_recent_news(cfg, caplog):
     # Prices are clamped to today, so news has to be as well: asking only for days that
     # have not happened yet used to drop every article without a word.
-    recent = datetime.now(timezone.utc) - timedelta(days=3)
+    recent = datetime.now(UTC) - timedelta(days=3)
     article = {**ARTS["articles"][0], "publishedAt": recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
     future = (date.today() + timedelta(days=200)).isoformat()
     c = Client([{"articles": [article]}])

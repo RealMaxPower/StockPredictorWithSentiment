@@ -36,7 +36,7 @@ export NEWSAPI_KEY="YOUR_KEY"
 
 ## Local checks
 
-These mirror CI (which runs on Python 3.10 to 3.14):
+These mirror CI (which runs on Python 3.11 to 3.14):
 
 ```bash
 ruff check .                 # lint
