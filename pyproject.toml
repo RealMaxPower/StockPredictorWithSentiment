@@ -7,7 +7,7 @@ name = "stockpredictor"
 dynamic = ["version"]  # stockpredictor.__version__
 description = "Historical price forecasting with prediction intervals and news-sentiment context."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 authors = [{ name = "Marshall Cahill", email = "contactme@marshallcahill.com" }]
 keywords = ["stocks", "forecasting", "sentiment", "holt-winters", "newsapi"]
@@ -49,7 +49,7 @@ version = { attr = "stockpredictor.__version__" }
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"  # keep in step with requires-python
+target-version = "py311"  # keep in step with requires-python
 
 [tool.ruff.lint]
 # E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, S flake8-bandit
@@ -62,8 +62,8 @@ ignore = ["E501"]  # line length handled by the formatter
 
 [tool.mypy]
 # Target 3.12: numpy's stubs use PEP 695 `type` statements that mypy only
-# accepts when targeting >=3.12, so this sits above our 3.10 floor. Runtime
-# compatibility across 3.10-3.14 is verified by the pytest matrix in CI.
+# accepts when targeting >=3.12, so this sits above our 3.11 floor. Runtime
+# compatibility across 3.11-3.14 is verified by the pytest matrix in CI.
 python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_ignores = true

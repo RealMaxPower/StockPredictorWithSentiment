@@ -63,9 +63,10 @@ body:
       label: Python version
       description: Which Python version were you using?
       options:
-        - "3.9"
         - "3.11"
         - "3.12"
+        - "3.13"
+        - "3.14"
         - other
     validations:
       required: false

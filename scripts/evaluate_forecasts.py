@@ -29,7 +29,7 @@ import hashlib
 import math
 import warnings
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from statistics import NormalDist
 from typing import Any
@@ -369,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
             args.out,
             {
                 "schema_version": 1,
-                "created_at_utc": datetime.now(timezone.utc).isoformat(),
+                "created_at_utc": datetime.now(UTC).isoformat(),
                 "code_version": code_version(),
                 "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 "dependencies": _versions(),

@@ -15,7 +15,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from . import config
 from .sanitize import scrub
@@ -178,7 +178,7 @@ def _news_window(
         end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
         end_dt = min(end_dt, today if today is not None else date.today())
     else:
-        end_dt = datetime.now(timezone.utc).date()
+        end_dt = datetime.now(UTC).date()
     start_dt = end_dt - timedelta(days=lookback_days)
     return start_dt.isoformat(), end_dt.isoformat()
 
@@ -220,8 +220,7 @@ def _in_window(article: dict, start: datetime, end: datetime) -> bool:
     if not isinstance(published, str):
         return False
     try:
-        # Python 3.10's fromisoformat does not accept the RFC 3339 Z suffix.
-        timestamp = datetime.fromisoformat(published.replace("Z", "+00:00"))
+        timestamp = datetime.fromisoformat(published)
     except ValueError:
         return False
     # Guessing a timezone could admit news published after the forecast origin.
@@ -257,7 +256,7 @@ def fetch_articles(
             win_to,
         )
 
-    days_old = (datetime.now(timezone.utc).date() - datetime.fromisoformat(win_to).date()).days
+    days_old = (datetime.now(UTC).date() - datetime.fromisoformat(win_to).date()).days
     if days_old > _FREE_TIER_DAYS:
         logger.warning(
             "%s: requested news window ends %s (%d days ago) — NewsAPI free tier "
@@ -284,8 +283,8 @@ def _fetch_window(
     may_narrow: bool = True,
 ) -> list[dict[str, object]]:
     """Request one window, narrowing its start at most once to what the plan serves."""
-    start = datetime.fromisoformat(win_from).replace(tzinfo=timezone.utc)
-    end = datetime.fromisoformat(win_to).replace(tzinfo=timezone.utc)
+    start = datetime.fromisoformat(win_from).replace(tzinfo=UTC)
+    end = datetime.fromisoformat(win_to).replace(tzinfo=UTC)
 
     def window_refused(message: object) -> list[dict[str, object]]:
         plan_start = _plan_start(message, win_from, win_to) if may_narrow else None
