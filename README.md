@@ -5,7 +5,7 @@
 
 [![CI](https://github.com/RealMaxPower/StockPredictorWithSentiment/actions/workflows/ci.yml/badge.svg)](https://github.com/RealMaxPower/StockPredictorWithSentiment/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.10%20to%203.14-blue.svg)](https://www.python.org/downloads/)
 [![Status](https://img.shields.io/badge/status-v0.2%20%C2%B7%20educational%20demo-orange.svg)](#)
 
 This tool forecasts the next 12 months of a stock's price from its history **with
@@ -21,7 +21,7 @@ question: *would trading on this forecast have made money after costs?* (Usually
 > uncertainty band seriously." This tool is for learning, not trading.
 
 **At a glance:** v0.2 · modular Python package · regression tests with mocked network clients ·
-CI on 3.10 / 3.11 / 3.12 · CLI + Streamlit dashboard · forecasts run with **no API key**.
+CI on Python 3.10 to 3.14 · CLI + Streamlit dashboard · forecasts run with **no API key**.
 
 ---
 
@@ -120,7 +120,8 @@ python3 stock_forecast_with_sentiment.py \
 
 After `pip install -e .` the console entry point `stock-forecast ...` works too.
 
-Useful flags: `--no-sentiment`, `--sentiment-model {vader,finbert}`, `--no-backtest`,
+Useful flags: `--no-sentiment`, `--sentiment-model {vader,finbert}`, `--pagesize`
+(headlines per ticker), `--no-backtest`,
 `--compare-models`, `--seasonal {auto,off}`, `--no-cache`, `--db PATH`,
 `--log-level {DEBUG,INFO,WARNING,ERROR}`.
 US class shares work with a dot or a hyphen: `BRK.B` is looked up, and its files are
@@ -371,10 +372,11 @@ stock_forecast_with_sentiment.py   backward-compatible shim
 ```bash
 pytest -q --cov=stockpredictor    # tests (no network — clients are mocked)
 ruff check . && ruff format --check .
-mypy stockpredictor
+mypy stockpredictor app.py
 ```
 
-CI runs lint + types + tests across Python 3.10/3.11/3.12, plus a `pip-audit` job.
+CI runs lint + types + tests across Python 3.10 to 3.14, plus the real FinBERT model, a
+`pip-audit` job and a secret scan. Warnings fail the tests.
 
 `python3 update_readme_date.py` updates the example command's `--end` to the most
 recent Friday (hardened against a missing/unwritable README and silent no-ops).
@@ -431,7 +433,7 @@ financial advice**, and contributions shouldn't present forecasts as trading sig
 Before opening a PR:
 
 ```bash
-pytest -q && ruff check . && ruff format --check . && mypy stockpredictor
+pytest -q && ruff check . && ruff format --check . && mypy stockpredictor app.py
 ```
 
 ## License
