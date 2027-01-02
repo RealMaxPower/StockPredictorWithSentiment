@@ -42,8 +42,16 @@ class Scorer(Protocol):
         ...
 
 
+# VADER's general-purpose word list scores these +1.2, as in "she shares her lunch". In
+# stock news they name the security: "Apple shares fall" came out at +0.30.
+_NO_TONE_IN_STOCK_NEWS = ("share", "shares")
+
+
 class VaderScorer:
-    """Default zero-dependency scorer wrapping vaderSentiment's analyzer."""
+    """Default zero-dependency scorer wrapping vaderSentiment's analyzer.
+
+    "share" and "shares" carry no tone here. An ``analyzer`` passed in is used as is.
+    """
 
     name = "vader"
     max_dispersion = DEFAULT_MAX_DISPERSION
@@ -53,6 +61,8 @@ class VaderScorer:
             from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
             analyzer = SentimentIntensityAnalyzer()
+            for word in _NO_TONE_IN_STOCK_NEWS:
+                analyzer.lexicon.pop(word, None)
         self._analyzer = analyzer
 
     def score(self, text: str) -> float:

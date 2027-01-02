@@ -132,6 +132,29 @@ def test_get_scorer_vader_identifies_itself():
     assert sentiment.get_scorer("vader").name == "vader"
 
 
+@pytest.mark.parametrize("text", ["Apple shares fall", "Intel SHARES", "Visa share price"])
+def test_vader_gives_no_tone_to_the_word_shares(text):
+    # VADER's word list has the friendly verb: "Apple shares fall" used to score +0.30.
+    assert sentiment.get_scorer("vader").score(text) == 0.0
+
+
+def test_vader_still_scores_the_rest_of_a_headline_about_shares():
+    scorer = sentiment.get_scorer("vader")
+    assert scorer.score("Apple shares gain on strong demand") > 0
+    assert scorer.score("Apple shares drop on weak demand") < 0
+
+
+def test_vader_change_is_private_to_the_scorer():
+    from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
+    sentiment.get_scorer("vader")
+    assert "shares" in SentimentIntensityAnalyzer().lexicon
+
+    mine = SentimentIntensityAnalyzer()
+    sentiment.get_scorer("vader", analyzer=mine)
+    assert "shares" in mine.lexicon  # a caller's own analyzer is used as it is
+
+
 def test_get_scorer_rejects_unknown_name_instead_of_substituting_vader():
     with pytest.raises(ValueError, match="finbret"):
         sentiment.get_scorer("finbret")
