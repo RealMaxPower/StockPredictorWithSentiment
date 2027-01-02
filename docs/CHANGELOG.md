@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
 ### Changed
 - A known company's news is searched as "NAME stock", "NAME shares" or "NAME earnings"
   instead of by name alone. Searching for "Visa" returned passport and immigration
@@ -265,7 +267,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial single-script version that multiplied the forecast by `(1 + sentiment)` with no backtest.
 
-[Unreleased]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/652c1a9...v0.3.0
 [0.2.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/compare/62189ce...652c1a9
 [0.1.0]: https://github.com/RealMaxPower/StockPredictorWithSentiment/tree/62189ce
