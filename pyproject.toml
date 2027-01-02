@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stockpredictor"
-version = "0.2.0"
+dynamic = ["version"]  # stockpredictor.__version__
 description = "Historical price forecasting with prediction intervals and news-sentiment context."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -43,6 +43,9 @@ Homepage = "https://github.com/RealMaxPower/StockPredictorWithSentiment"
 
 [tool.setuptools]
 packages = ["stockpredictor"]
+
+[tool.setuptools.dynamic]
+version = { attr = "stockpredictor.__version__" }
 
 [tool.ruff]
 line-length = 100
