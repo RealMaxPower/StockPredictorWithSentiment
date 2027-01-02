@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from . import config
 from .sanitize import scrub
@@ -138,10 +138,18 @@ def build_query(ticker: str) -> str:
     return f'"{symbol}" AND {_FINANCE_CONTEXT}'
 
 
-def _news_window(end_date: str | None, lookback_days: int) -> tuple[str, str]:
-    """[end - lookback, end) in YYYY-MM-DD, matching the price end boundary."""
+def _news_window(
+    end_date: str | None, lookback_days: int, *, today: date | None = None
+) -> tuple[str, str]:
+    """[end - lookback, end) in YYYY-MM-DD, matching the price end boundary.
+
+    An ``end_date`` after ``today`` is clamped to it, exactly as ``data.to_monthly``
+    clamps prices (same local calendar date): a window of days that have not happened
+    yet holds no articles, so the recent news would be lost.
+    """
     if end_date:
         end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+        end_dt = min(end_dt, today if today is not None else date.today())
     else:
         end_dt = datetime.now(timezone.utc).date()
     start_dt = end_dt - timedelta(days=lookback_days)
@@ -215,6 +223,13 @@ def fetch_articles(
     win_from, win_to = _news_window(end_date, cfg.news_lookback_days)
     start = datetime.fromisoformat(win_from).replace(tzinfo=timezone.utc)
     end = datetime.fromisoformat(win_to).replace(tzinfo=timezone.utc)
+    if end_date and win_to < end_date:
+        logger.warning(
+            "%s: end date %s is in the future; using news before %s",
+            log_ticker,
+            scrub(end_date),
+            win_to,
+        )
 
     days_old = (datetime.now(timezone.utc).date() - datetime.fromisoformat(win_to).date()).days
     if days_old > _FREE_TIER_DAYS:

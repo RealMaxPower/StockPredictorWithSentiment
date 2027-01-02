@@ -25,21 +25,10 @@ def get_last_friday() -> str:
     return last_friday.strftime("%Y-%m-%d")
 
 
-def update_readme() -> bool:
-    """
-    Update README.md with the current last Friday date.
-
-    Returns True if the file was changed, False otherwise. Raises no exceptions
-    for the common failure cases (missing/unwritable file); they are reported and
-    cause a non-zero exit instead.
-    """
+def _rewrite_readme() -> bool:
+    """Write the last Friday into README.md; True if it changed. Raises ``OSError``."""
     last_friday = get_last_friday()
-
-    try:
-        content = README_PATH.read_text(encoding="utf-8")
-    except (FileNotFoundError, OSError) as exc:
-        print(f"Error: could not read {README_PATH}: {exc}", file=sys.stderr)
-        return False
+    content = README_PATH.read_text(encoding="utf-8")
 
     # Use a callable replacement so re.sub does not interpret the trailing
     # backslash in the example command as an escape sequence.
@@ -57,18 +46,35 @@ def update_readme() -> bool:
         print(f"README.md already up to date (last Friday: {last_friday}).")
         return False
 
-    try:
-        README_PATH.write_text(updated_content, encoding="utf-8")
-    except OSError as exc:
-        print(f"Error: could not write {README_PATH}: {exc}", file=sys.stderr)
-        return False
-
+    README_PATH.write_text(updated_content, encoding="utf-8")
     print(f"Updated README.md with last Friday date: {last_friday} ({n_subs} replacement(s)).")
     return True
 
 
+def main() -> int:
+    """
+    Update the README and return the exit code.
+
+    Non-zero only on hard failure (could not read or write the file). A README that is
+    already current, or has no matching command, still exits 0 so it does not break
+    opportunistic CI hooks.
+    """
+    try:
+        _rewrite_readme()
+    except OSError as exc:
+        print(f"Error: could not update {README_PATH}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def update_readme() -> bool:
+    """Update README.md; True if it changed, False if not or if it could not be updated."""
+    try:
+        return _rewrite_readme()
+    except OSError as exc:
+        print(f"Error: could not update {README_PATH}: {exc}", file=sys.stderr)
+        return False
+
+
 if __name__ == "__main__":
-    changed = update_readme()
-    # Exit non-zero only on hard failure (could not read/write); a no-op match
-    # warning still exits 0 so it does not break opportunistic CI hooks.
-    sys.exit(0 if (changed or README_PATH.exists()) else 1)
+    sys.exit(main())

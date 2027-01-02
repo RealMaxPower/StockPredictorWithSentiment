@@ -26,6 +26,9 @@ Downloader = Callable[..., pd.DataFrame]
 # A single-day move beyond this is flagged as a suspected unadjusted action.
 _SUSPECT_DAILY_MOVE = 0.40
 
+# Longer gaps are summarized: a stock delisted years ago would otherwise list them all.
+_MAX_LISTED_MONTHS = 6
+
 
 def _default_downloader(*args, **kwargs) -> pd.DataFrame:
     import yfinance as yf
@@ -102,6 +105,23 @@ def validate_monthly(monthly: pd.Series) -> None:
         raise ValueError("monthly prices require consecutive month-end dates")
 
 
+def _missing_months_message(monthly: pd.Series) -> str:
+    """Explain gaps in a monthly series, including prices that end early."""
+    missing = monthly.index[monthly.isna()]
+    if len(missing) <= _MAX_LISTED_MONTHS:
+        labels = ", ".join(missing.strftime("%Y-%m"))
+    else:
+        labels = f"{len(missing)} months from {missing[0]:%Y-%m} to {missing[-1]:%Y-%m}"
+    last = monthly.last_valid_index()
+    if missing[0] > last:
+        usable_end = (last + pd.Timedelta(days=1)).date()
+        return (
+            f"missing monthly prices for {labels}; prices stop in {last:%Y-%m}, so the stock "
+            f"may be delisted or renamed (an end date of {usable_end} uses what is there)"
+        )
+    return f"missing monthly prices for {labels}; cannot compress calendar time"
+
+
 def to_monthly(
     df: pd.DataFrame,
     ticker: str,
@@ -173,10 +193,8 @@ def to_monthly(
         # A truncated download may omit complete months at the end as well.
         final_complete = boundary.normalize() - pd.offsets.MonthEnd()
         monthly = monthly.reindex(pd.date_range(monthly.index[0], final_complete, freq="ME"))
-    missing = monthly.index[monthly.isna()]
-    if len(missing):
-        labels = ", ".join(missing.strftime("%Y-%m"))
-        raise ValueError(f"missing monthly prices for {labels}; cannot compress calendar time")
+    if monthly.isna().any():
+        raise ValueError(_missing_months_message(monthly))
 
     # Flag suspected unadjusted splits/dividends on the daily series.
     daily_ret = close.pct_change().abs()

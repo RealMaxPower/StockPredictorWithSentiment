@@ -164,6 +164,30 @@ def test_truncated_download_cannot_hide_missing_complete_trailing_months():
         data.to_monthly(frame, "TEST", end="2024-04-01")
 
 
+def test_prices_that_stop_early_are_explained_briefly():
+    frame = _daily("2005-01-03", "2014-06-30")
+    with pytest.raises(ValueError) as caught:
+        data.to_monthly(frame, "GONE", end="2026-12-01", today="2027-01-01")
+    message = str(caught.value)
+    assert "149 months from 2014-07 to 2026-11" in message
+    assert "prices stop in 2014-06" in message
+    assert len(message) < 250
+    # The end date it suggests has to work.
+    assert "2014-07-01" in message
+    monthly, _ = data.to_monthly(frame, "GONE", end="2014-07-01", today="2027-01-01")
+    assert monthly.index[-1] == pd.Timestamp("2014-06-30")
+
+
+def test_long_interior_gap_is_summarized_without_blaming_a_delisting():
+    frame = pd.concat([_daily("2020-01-01", "2020-03-31"), _daily("2021-01-01", "2021-03-31")])
+    with pytest.raises(ValueError) as caught:
+        data.to_monthly(frame, "GAP", end="2021-04-01")
+    message = str(caught.value)
+    assert "9 months from 2020-04 to 2020-12" in message
+    assert "cannot compress calendar time" in message
+    assert "prices stop" not in message
+
+
 def test_exchange_local_dates_survive_timezone_conversion():
     frame = pd.DataFrame(
         {"Close": [100.0, 110.0]},

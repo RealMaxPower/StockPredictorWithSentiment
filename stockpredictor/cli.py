@@ -246,13 +246,19 @@ def main(argv: list | None = None) -> int:
     logger = config.setup_logging(args.log_level)
 
     tickers: list[str] = []
+    invalid = 0
     for raw in args.tickers.split(","):
         if not raw.strip():
             continue
         try:
-            tickers.append(sanitize_ticker(raw))
+            ticker = sanitize_ticker(raw)
         except ValueError as exc:
             logger.error("%s", exc)
+            invalid += 1
+            continue
+        # Compared after normalizing, so BRK.B and BRK-B are one ticker.
+        if ticker not in tickers:
+            tickers.append(ticker)
 
     try:
         cfg = config.AppConfig(
@@ -368,8 +374,10 @@ def main(argv: list | None = None) -> int:
         if store is not None:
             store.close()
 
-    logger.info("Done: %d ok, %d failed.", len(cfg.tickers) - failures, failures)
-    return 1 if failures else 0
+    # A rejected symbol was asked for and produced nothing, so it is a failure too.
+    failed = failures + invalid
+    logger.info("Done: %d ok, %d failed.", len(cfg.tickers) - failures, failed)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

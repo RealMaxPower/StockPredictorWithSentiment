@@ -210,3 +210,17 @@ def test_existing_output_is_never_overwritten(tmp_path):
         study.main(["--prices-dir", str(tmp_path), "--outdir", str(out)])
     assert exc.value.code == 2
     assert marker.read_text() == "previous reviewed results"
+
+
+def test_snapshot_prices_are_read_exactly():
+    # Seventeen significant digits identify a double. A parser that is off by one bit
+    # would change the data fingerprint of a replayed study.
+    prices = np.random.default_rng(0).uniform(0.5, 900.0, 5000)
+    rows = "".join(f"2024-01-02,{price:.17g}\n" for price in prices)
+    frame = study._read_snapshot(f"Date,Close\n{rows}".encode())
+    assert frame["Close"].tolist() == prices.tolist()
+
+
+def test_snapshot_with_unreadable_price_is_rejected():
+    with pytest.raises(ValueError):
+        study._read_snapshot(b"Date,Close\n2024-01-02,abc\n")

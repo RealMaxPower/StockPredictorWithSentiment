@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stockpredictor import config, evaluation
+from stockpredictor import config, evaluation, portfolio
 
 
 def _curve(values) -> pd.Series:
@@ -37,10 +37,33 @@ def test_hit_rate_counts_positive_periods():
     assert m.hit_rate == pytest.approx(0.75)
 
 
-def test_sharpe_positive_for_steady_growth_above_rf():
-    eq = _curve([1.0 * (1.02**k) for k in range(13)])  # +2%/mo, zero vol-ish
+def test_constant_growth_has_no_volatility_and_so_no_sharpe():
+    eq = _curve([1.0 * (1.02**k) for k in range(13)])  # +2%/mo, up to rounding
     m = evaluation.equity_metrics(eq, rf_annual=0.0)
-    assert m.sharpe > 0 or math.isnan(m.sharpe)  # constant growth -> sd 0 -> NaN allowed
+    assert m.ann_volatility == 0.0
+    assert math.isnan(m.sharpe)
+    assert math.isnan(m.sortino)
+
+
+@pytest.mark.parametrize("n_months", range(20, 140, 7))
+def test_all_cash_strategy_ties_the_risk_free_rate(n_months):
+    # Cash compounds at the risk-free rate, give or take ~1e-16 a month. Dividing that
+    # noise by itself used to report a Sharpe, and could even "beat" the risk-free rate.
+    idx = pd.date_range("2010-01-31", periods=n_months, freq="ME")
+    falling = pd.Series(np.linspace(100.0, 50.0, n_months), index=idx)
+    cfg = config.AppConfig(rf_annual=0.04)
+    sim = portfolio.simulate(falling, portfolio.fixed_weight_fn(0.0), cfg)
+    card = evaluation.build_scorecard(
+        sim.equity, sim.benchmark_bh, sim.benchmark_rf, sim.trades["turnover"], rf_annual=0.04
+    )
+    assert card.strategy.ann_volatility == 0.0
+    assert math.isnan(card.strategy.sharpe)
+    assert math.isnan(card.strategy.sortino)
+    assert card.beat_risk_free is False
+    assert card.beat_buy_and_hold is True  # a real difference still counts
+    text = evaluation.format_scorecard(card)
+    assert "Sharpe n/a" in text
+    assert "excess Sharpe: n/a" in text
 
 
 def test_metrics_nan_safe_on_degenerate_curve():

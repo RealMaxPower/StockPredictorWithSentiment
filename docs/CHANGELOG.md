@@ -116,6 +116,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A strategy that stays in cash no longer gets a Sharpe or Sortino ratio, or a "Beat
+  risk-free? YES", out of floating-point rounding. Cash earns exactly the risk-free
+  rate, so its volatility is zero and both ratios are undefined: `n/a` in the scorecard
+  and `null` in JSON. Results for strategies that hold the stock are unchanged.
+- An `--end` date in the future no longer loses all news. The news window is clamped to
+  today, as prices already were, and the run says so.
+- An `--end` date in the future is served from the price cache. The same request used to
+  download again on every run.
+- `--tickers` runs a repeated ticker once (`BRK.B` and `BRK-B` count as the same one), and
+  an invalid symbol counts as a failure in the summary and the exit code. It used to be
+  logged and then reported as "0 failed".
+- The error for a stock whose prices stop before `--end`, such as a delisted one, says when
+  they stop and suggests an end date that works, instead of listing every missing month.
+- The offline scripts no longer use a `read_csv` option that pandas 4 removes. Prices are
+  still read exactly.
+- `update_readme_date.py` exits with an error when it cannot write the README.
 - Forecasts from less than 36 months of prices carry a warning in the CLI, the dashboard
   and `TICKER_metrics.json`. Newly listed stocks used to get a forecast with no caution,
   although their 95% band is badly overconfident: measured on 36 large US stocks, it

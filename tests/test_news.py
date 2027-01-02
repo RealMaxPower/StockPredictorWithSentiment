@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
+
 import pytest
 from newsapi.newsapi_exception import NewsAPIException
 
@@ -33,6 +35,30 @@ class Client:
 
 def test_window_anchored_to_end_date():
     assert news._news_window("2024-12-31", 30) == ("2024-12-01", "2024-12-31")
+
+
+def test_future_end_is_clamped_to_today():
+    today = date(2027, 1, 2)
+    assert news._news_window("2027-07-21", 30, today=today) == ("2026-12-03", "2027-01-02")
+    assert news._news_window("2027-01-02", 30, today=today) == ("2026-12-03", "2027-01-02")
+
+
+def test_future_end_still_gets_recent_news(cfg, caplog):
+    # Prices are clamped to today, so news has to be as well: asking only for days that
+    # have not happened yet used to drop every article without a word.
+    recent = datetime.now(timezone.utc) - timedelta(days=3)
+    article = {**ARTS["articles"][0], "publishedAt": recent.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    future = (date.today() + timedelta(days=200)).isoformat()
+    c = Client([{"articles": [article]}])
+    out = news.fetch_articles(c, "AAPL", end_date=future, cfg=cfg, sleeper=NOOP)
+    assert len(out) == 1
+    assert c.calls[0]["to"] <= (date.today() + timedelta(days=1)).isoformat()
+    assert f"end date {future} is in the future" in caplog.text
+
+
+def test_past_end_is_not_reported_as_future(cfg, caplog):
+    news.fetch_articles(Client([ARTS]), "AAPL", end_date="2024-12-31", cfg=cfg, sleeper=NOOP)
+    assert "in the future" not in caplog.text
 
 
 def test_company_map_dedup_and_lookup():

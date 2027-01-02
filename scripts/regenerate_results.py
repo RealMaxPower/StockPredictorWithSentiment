@@ -94,12 +94,14 @@ def _versions() -> dict[str, str | None]:
 
 
 def _read_snapshot(contents: bytes) -> pd.DataFrame:
-    frame = pd.read_csv(io.BytesIO(contents), float_precision="round_trip")
+    # Python's float() recovers every stored value exactly on any pandas version. The
+    # default parser does not before pandas 3, which deprecated its "round_trip" option.
+    frame = pd.read_csv(io.BytesIO(contents), dtype={"Close": str})
     if not {"Date", "Close"} <= set(frame.columns):
         raise ValueError("snapshot must contain Date and Close columns; Close must be adjusted")
     dates = pd.to_datetime(frame["Date"], format="%Y-%m-%d", errors="raise")
-    close = pd.to_numeric(frame["Close"], errors="raise")
-    return pd.DataFrame({"Close": close.to_numpy()}, index=pd.DatetimeIndex(dates))
+    close = [float(value) for value in frame["Close"]]
+    return pd.DataFrame({"Close": close}, index=pd.DatetimeIndex(dates))
 
 
 def main(argv: list[str] | None = None, *, downloader: data.Downloader | None = None) -> int:

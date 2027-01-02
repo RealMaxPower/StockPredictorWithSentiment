@@ -496,3 +496,30 @@ def test_summary_never_compares_incomplete_folds(monkeypatch):
     logger = Mock()
     cli._summarize(result, config.AppConfig(), logger)
     assert "comparison unavailable" in logger.info.call_args_list[0].args[-1]
+
+
+@pytest.mark.parametrize(
+    ("tickers", "code", "ran", "summary"),
+    [
+        ("NVDA,NVDA, nvda", 0, ["NVDA"], "Done: 1 ok, 0 failed."),
+        ("BRK.B,BRK-B", 0, ["BRK-B"], "Done: 1 ok, 0 failed."),  # one stock, two spellings
+        ("NVDA,BAD/X", 1, ["NVDA"], "Done: 1 ok, 1 failed."),
+    ],
+)
+def test_duplicate_and_invalid_tickers(
+    fake_downloader, tmp_path, monkeypatch, caplog, tickers, code, ran, summary
+):
+    caplog.set_level("INFO")
+    monkeypatch.delenv("NEWSAPI_KEY", raising=False)
+    downloaded = []
+
+    def download(ticker, **kwargs):
+        downloaded.append(ticker)
+        return fake_downloader(ticker, **kwargs)
+
+    monkeypatch.setattr(data, "_default_downloader", download)
+    args = ["--tickers", tickers, "--start", "2015-01-01", "--end", "2024-12-31"]
+    args += ["--outdir", str(tmp_path), "--no-cache", "--no-backtest"]
+    assert cli.main(args) == code
+    assert downloaded == ran
+    assert summary in caplog.text
