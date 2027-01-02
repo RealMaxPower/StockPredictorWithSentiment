@@ -40,3 +40,22 @@ def test_no_match_is_safe_noop(tmp_path, monkeypatch, capsys):
 def test_missing_file_reports_and_returns_false(tmp_path, monkeypatch):
     monkeypatch.setattr(urd, "README_PATH", tmp_path / "does_not_exist.md")
     assert urd.update_readme() is False
+
+
+def test_exit_code_reports_read_and_write_failures(tmp_path, monkeypatch, capsys):
+    readme = tmp_path / "README.md"
+    monkeypatch.setattr(urd, "README_PATH", readme)
+    assert urd.main() == 1  # missing
+
+    readme.write_text("cmd \\\n  --end   2020-01-01 \\\n")
+    assert urd.main() == 0  # updated
+    assert urd.main() == 0  # already current
+
+    readme.write_text("cmd \\\n  --end   2020-01-01 \\\n")
+
+    def refuse(self, *args, **kwargs):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(Path, "write_text", refuse)
+    assert urd.main() == 1  # the file exists but could not be written
+    assert "read-only" in capsys.readouterr().err

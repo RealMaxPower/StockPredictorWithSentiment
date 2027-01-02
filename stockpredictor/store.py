@@ -146,12 +146,14 @@ class Store:
 
         All snapshots expire, including historical prices: later corporate actions
         can revise adjusted history. Expanded ranges are downloaded together rather
-        than spliced to older cached prices.
+        than spliced to older cached prices. Coverage of a future ``end`` is checked
+        up to today, which is all ``upsert_prices`` can have recorded for it.
         """
+        needed_end = min(end, datetime.now().date().isoformat())
         cur = self.conn.execute(
             'SELECT * FROM price_snapshots WHERE ticker=? AND start<=? AND "end">=? '
             "AND auto_adjust=? ORDER BY fetched_at DESC",
-            (ticker.upper(), start, end, int(auto_adjust)),
+            (ticker.upper(), start, needed_end, int(auto_adjust)),
         )
         snapshot = cur.fetchone()
         if snapshot is None:

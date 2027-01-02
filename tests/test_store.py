@@ -79,6 +79,26 @@ def test_cached_subrange_respects_exclusive_end():
         )
 
 
+def test_future_end_is_served_from_the_cache():
+    # Coverage of a future end is recorded up to today; the lookup has to agree, or the
+    # same request downloads again on every run.
+    today = pd.Timestamp.now().normalize()
+    future = (today + pd.Timedelta(days=120)).strftime("%Y-%m-%d")
+    calls = []
+
+    def download(ticker, **kwargs):
+        calls.append(kwargs)
+        index = pd.bdate_range("2023-01-02", today - pd.Timedelta(days=1), name="Date")
+        return pd.DataFrame({"Close": np.arange(len(index), dtype=float) + 1.0}, index=index)
+
+    with store.Store(":memory:") as s:
+        cached_dl = store.make_cached_downloader(s, download)
+        first = cached_dl("TEST", start="2023-01-01", end=future)
+        second = cached_dl("TEST", start="2023-01-01", end=future)
+        assert len(calls) == 1
+        pd.testing.assert_frame_equal(first, second, check_freq=False)
+
+
 def test_adjustment_modes_are_separate_and_adjusted_close_is_preserved():
     calls = []
 
