@@ -17,7 +17,7 @@ import io
 import json
 import platform
 from dataclasses import asdict, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None, *, downloader: data.Downloader | None = 
     summary: dict[str, Any] = {
         "schema_version": 2,
         "status": "running",
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(UTC).isoformat(),
         "code_version": code_version(),
         "script_sha256": script_hash,
         "dependencies": _versions(),
@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None, *, downloader: data.Downloader | None = 
             "attempted": len(entries),
             "succeeded": len(entries) - failed,
             "failed": failed,
-            "completed_at_utc": datetime.now(timezone.utc).isoformat(),
+            "completed_at_utc": datetime.now(UTC).isoformat(),
         }
     )
     _write_json(summary_path, summary)

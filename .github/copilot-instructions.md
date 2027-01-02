@@ -13,7 +13,7 @@ package (`stockpredictor/`) with a CLI shim, a Streamlit dashboard, and optional
 
 ## Environment
 
-- Python **3.10+**.
+- Python **3.11+**.
 - Install for development (add `app` for the dashboard; `finbert` for finance-tuned sentiment):
   ```bash
   pip install -e ".[dev,viz,ml,app]"
@@ -50,7 +50,7 @@ ruff check . && ruff format --check .
 mypy stockpredictor app.py
 ```
 
-All three must be green; CI (`.github/workflows/ci.yml`) runs them on Python 3.10 to 3.14, plus
+All three must be green; CI (`.github/workflows/ci.yml`) runs them on Python 3.11 to 3.14, plus
 the real FinBERT model, `pip-audit` and a secret scan. Warnings fail the tests. Tests inject fake clients (`tests/conftest.py`), so add tests for new logic
 the same way rather than hitting the network.
 

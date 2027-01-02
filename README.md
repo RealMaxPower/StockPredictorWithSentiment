@@ -5,7 +5,7 @@
 
 [![CI](https://github.com/RealMaxPower/StockPredictorWithSentiment/actions/workflows/ci.yml/badge.svg)](https://github.com/RealMaxPower/StockPredictorWithSentiment/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Python](https://img.shields.io/badge/python-3.10%20to%203.14-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.11%20to%203.14-blue.svg)](https://www.python.org/downloads/)
 [![Status](https://img.shields.io/badge/status-v0.3%20%C2%B7%20educational%20demo-orange.svg)](#)
 
 This tool forecasts the next 12 months of a stock's price from its history **with
@@ -21,7 +21,7 @@ question: *would trading on this forecast have made money after costs?* (Usually
 > uncertainty band seriously." This tool is for learning, not trading.
 
 **At a glance:** v0.3 · modular Python package · regression tests with mocked network clients ·
-CI on Python 3.10 to 3.14 · CLI + Streamlit dashboard · forecasts run with **no API key**.
+CI on Python 3.11 to 3.14 · CLI + Streamlit dashboard · forecasts run with **no API key**.
 
 ---
 
@@ -66,7 +66,7 @@ are always on, and a "NO" that is reported as proudly as a "YES."
 
 ## Install
 
-You need **Python 3.10 or newer**; check with `python3 --version`. The `python3` that
+You need **Python 3.11 or newer**; check with `python3 --version`. The `python3` that
 ships with macOS is 3.9, and its old `pip` reports the mismatch as `"setup.py" ... not
 found`. Install a newer one from [python.org](https://www.python.org/downloads/) or with
 `brew install python`.
@@ -376,7 +376,7 @@ ruff check . && ruff format --check .
 mypy stockpredictor app.py
 ```
 
-CI runs lint + types + tests across Python 3.10 to 3.14, plus the real FinBERT model, a
+CI runs lint + types + tests across Python 3.11 to 3.14, plus the real FinBERT model, a
 `pip-audit` job and a secret scan. Warnings fail the tests.
 
 `python3 update_readme_date.py` updates the example command's `--end` to the most
